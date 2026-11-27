@@ -1,4 +1,4 @@
-import { requireUser } from '@/lib/api-auth';
+import { requireApi } from '@/lib/crm/panel';
 import { mapProspect } from '@/lib/prospect-mapper';
 import { importProspects } from '@/lib/prospect-importer';
 import type { RawProspect } from '@/lib/prospect-types';
@@ -11,8 +11,8 @@ export const maxDuration = 120;
 const WORKFLOW = 'importador_contactos';
 
 export async function POST(req: Request) {
-  const auth = await requireUser();
-  if (auth.error) return auth.error;
+  const sesion = await requireApi();
+  if ('error' in sesion) return sesion.error;
 
   let body: { batchTag?: string; rows?: RawProspect[]; mode?: 'normal' | 'forceUpdate' } | null;
   try {
@@ -39,8 +39,10 @@ export async function POST(req: Request) {
   // Mismo motivo que en la ruta de importación: si esto revienta, el motivo real
   // tiene que sobrevivir a la ventana rodante de logs de Vercel.
   try {
-    const report = await importProspects(mapped, {
+    const report = await importProspects(sesion.db, mapped, {
       onDuplicate: body?.mode === 'forceUpdate' ? 'update' : 'report',
+      autor: sesion.autor,
+      batchTag,
     });
     return Response.json({ ok: true, report, batchTag });
   } catch (err) {

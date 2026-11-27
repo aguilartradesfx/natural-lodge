@@ -1,12 +1,11 @@
 import type { Metadata, Viewport } from "next";
-import { Poppins } from "next/font/google";
+import { Geist } from "next/font/google";
 import "./globals.css";
 
-const poppins = Poppins({
-  variable: "--font-poppins",
+// Geist: la letra del panel (la misma del CRM de EcoViva).
+const geist = Geist({
+  variable: "--font-geist",
   subsets: ["latin"],
-  weight: ["300", "400", "500", "600", "700"],
-  style: ["normal", "italic"],
 });
 
 const siteUrl =
@@ -15,9 +14,9 @@ const siteUrl =
     ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
     : "http://localhost:3000");
 
-const title = "Panel del chatbot · Natural Lodge Caño Negro";
+const title = "CRM · Natural Lodge Caño Negro";
 const description =
-  "Panel de administración del asistente virtual de Natural Lodge Caño Negro: gestiona prompts, activa o desactiva el bot y prueba los agentes en tiempo real.";
+  "Plataforma de Natural Lodge Caño Negro: contactos, bandeja de WhatsApp, Instagram y Messenger, reservas, pipeline, automatizaciones, redes, reseñas y asistente IA.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
@@ -26,7 +25,7 @@ export const metadata: Metadata = {
     template: "%s · Natural Lodge Caño Negro",
   },
   description,
-  applicationName: "NLCN · Panel del chatbot",
+  applicationName: "Natural Lodge · CRM",
   keywords: [
     "Natural Lodge Caño Negro",
     "chatbot",
@@ -64,13 +63,13 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#08080a",
-  colorScheme: "dark",
+  themeColor: "#EFF0EA",
+  colorScheme: "light",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="es" className={poppins.variable}>
+    <html lang="es" className={geist.variable}>
       <body>{children}</body>
     </html>
   );

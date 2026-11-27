@@ -1,363 +1,114 @@
 import { Marca } from './GuideUI';
 
 /**
- * Reproducciones de las pantallas del panel, con las mismas clases y colores
- * que la aplicación real. Cada anotación envuelve al elemento que señala.
+ * Reproducciones de las pantallas del asistente, con las mismas clases y colores que
+ * el panel. Cada anotación envuelve al elemento que señala.
  */
 
-const pill =
-  'glass-pill inline-flex items-center px-[15px] py-[8px] rounded-full text-[12px] font-medium text-[--color-cream-dim] whitespace-nowrap';
-
-/* ── Pantalla principal ───────────────────────────────────────── */
-export function PantallaPrincipal() {
+function Switch({ on }: { on: boolean }) {
   return (
-    <div className="min-w-[600px]">
-      {/* Cabecera */}
-      <div className="glass flex items-center justify-between gap-4 px-5 py-3.5">
-        <div className="flex items-center gap-3">
-          <div
-            className="w-[40px] h-[40px] rounded-[13px] grid place-items-center text-[14px] text-[--color-green-glow]"
-            style={{
-              background: 'linear-gradient(135deg, rgba(127,184,138,.18), rgba(20,32,26,.6))',
-              boxShadow: '0 0 0 1px rgba(255,255,255,0.06)',
-            }}
-          >
-            NL
-          </div>
-          <div className="leading-[1.2]">
-            <div className="text-[15px] font-medium text-[--color-cream]">Natural Lodge</div>
-            <div className="text-[9.5px] uppercase tracking-[0.16em] text-[--color-cream-mute] mt-[2px]">
-              Panel del chatbot
-            </div>
-          </div>
-        </div>
-
-        <Marca n={1} lado="abajo" radio={999}>
-          <div className="flex items-center gap-2">
-            <span className={pill}>Manual</span>
-            <span className={pill}>Revisión</span>
-            <span className={pill}>Asistente IA</span>
-            <span className={pill}>Probar chat</span>
-          </div>
-        </Marca>
-      </div>
-
-      {/* Interruptor */}
-      <div className="mt-10">
-        <Marca n={2} lado="izquierda">
-          <div className="glass flex items-center justify-between gap-4 px-[26px] py-[22px]">
-            <div className="flex items-center gap-[18px]">
-              <div
-                className="w-[40px] h-[40px] rounded-full grid place-items-center"
-                style={{ background: 'var(--color-green-soft)' }}
-              >
-                <span
-                  className="w-[11px] h-[11px] rounded-full"
-                  style={{
-                    background: 'var(--color-green-glow)',
-                    boxShadow: '0 0 18px var(--color-green-ring)',
-                  }}
-                />
-              </div>
-              <div>
-                <div className="text-[15px] font-medium text-[--color-cream]">Bot activo</div>
-                <div className="text-[11.5px] text-[--color-cream-mute] mt-[2px]">
-                  Actualizado 01 ago, 02:43 p. m.
-                </div>
-              </div>
-            </div>
-            <div
-              className="relative w-[52px] h-[30px] rounded-full"
-              style={{
-                background: 'var(--color-green-ring)',
-                boxShadow: '0 0 0 1px rgba(127,184,138,0.5)',
-              }}
-            >
-              <span
-                className="absolute top-[3px] left-[25px] w-[24px] h-[24px] rounded-full"
-                style={{ background: 'var(--color-green-glow)' }}
-              />
-            </div>
-          </div>
-        </Marca>
-      </div>
-
-      {/* Agentes */}
-      <div className="mt-8 glass-lifted rounded-[16px] overflow-hidden">
-        {/* A la derecha, no arriba: arriba chocaría con la insignia 2. */}
-        <Marca n={3} lado="derecha" radio={0}>
-          <div
-            className="grid grid-cols-3 gap-1.5 p-2"
-            style={{ background: 'rgba(0,0,0,0.18)' }}
-          >
-            <Tab activo sigla="SO" nombre="Soporte" rol="Huéspedes" />
-            <Tab sigla="BI" nombre="Big Day" rol="Evento · activo" evento />
-            <Tab sigla="VE" nombre="Ventas — Lorena" rol="Reservas" />
-          </div>
-        </Marca>
-
-        <div className="px-7 py-7">
-          <Marca n={4} lado="izquierda">
-            <div className="glass-inset px-6 py-5 text-[12.5px] leading-[1.8] text-[--color-cream-dim] font-mono whitespace-pre-wrap">
-              {`Eres el asistente de soporte de Natural Lodge Caño Negro.
-Atiendes huéspedes con reservas activas.
-
-CÓMO HABLAS
-- Tutea siempre. Nunca uses "usted" ni "vos".
-- Mensajes cortos. 1-3 oraciones cuando se puede.`}
-            </div>
-          </Marca>
-
-          <div className="mt-9 flex items-center justify-end gap-2">
-            <Marca n={5} lado="izquierda" radio={14}>
-              <span
-                className="inline-flex px-[26px] py-3 rounded-[14px] text-[13.5px] font-semibold"
-                style={{
-                  background: 'linear-gradient(180deg, rgba(255,255,255,0.08), rgba(255,255,255,0.03))',
-                  color: 'var(--color-cream-mute)',
-                  boxShadow: '0 0 0 1px rgba(255,255,255,0.04)',
-                }}
-              >
-                Guardar cambios
-              </span>
-            </Marca>
-          </div>
-        </div>
-      </div>
-    </div>
+    <span aria-hidden className={`flex h-7 w-12 shrink-0 items-center rounded-full p-1 ${on ? 'justify-end bg-[#C6F36B]' : 'justify-start bg-white/20'}`}>
+      <span className="h-5 w-5 rounded-full bg-white shadow" />
+    </span>
   );
 }
 
-function Tab({
-  activo,
-  sigla,
-  nombre,
-  rol,
-  evento,
-}: {
-  activo?: boolean;
-  sigla: string;
-  nombre: string;
-  rol: string;
-  evento?: boolean;
-}) {
+/* ── Pantalla Agentes (/bot) ─────────────────────────────────── */
+export function PantallaAgentes() {
   return (
-    <div
-      className="flex items-center gap-3 px-[18px] py-3.5 rounded-[14px]"
-      style={
-        activo
-          ? {
-              background: 'linear-gradient(180deg, rgba(255,255,255,0.10), rgba(255,255,255,0.04))',
-              boxShadow: '0 0 0 1px rgba(255,255,255,0.06)',
-            }
-          : undefined
-      }
-    >
-      <span
-        className="w-[36px] h-[36px] grid place-items-center rounded-[11px] text-[11px] font-semibold tracking-wider shrink-0"
-        style={
-          activo
-            ? {
-                background: 'linear-gradient(135deg, rgba(127,184,138,.22), rgba(127,184,138,.06))',
-                color: 'var(--color-green-glow)',
-              }
-            : { background: 'rgba(255,255,255,0.05)', color: 'var(--color-cream-mute)' }
-        }
-      >
-        {sigla}
-      </span>
-      <div className="min-w-0">
-        <div className="text-[14px] font-medium text-[--color-cream] truncate">{nombre}</div>
-        <div
-          className="text-[10px] uppercase tracking-[0.14em] mt-px truncate"
-          style={{ color: evento ? 'var(--color-green-glow)' : 'var(--color-cream-mute)' }}
-        >
-          {rol}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/* ── Configuración del evento ─────────────────────────────────── */
-export function PantallaEvento() {
-  return (
-    <div className="min-w-[560px]">
-      <Marca n={1} lado="arriba" radio={13}>
-        <div className="glass-inset px-6 py-5 flex items-center justify-between gap-4">
-          <div>
-            <div className="text-[13.5px] font-medium text-[--color-cream]">
-              Configuración del evento
-            </div>
-            <div className="text-[12px] text-[--color-cream-mute] mt-px">
-              El bot responde sobre este evento cuando lo mencionan.
-            </div>
-          </div>
-          <Marca n={2} lado="izquierda" radio={999}>
-            <div
-              className="relative w-[52px] h-[30px] rounded-full shrink-0"
-              style={{
-                background: 'var(--color-green-ring)',
-                boxShadow: '0 0 0 1px rgba(127,184,138,0.5)',
-              }}
-            >
-              <span
-                className="absolute top-[3px] left-[25px] w-[24px] h-[24px] rounded-full"
-                style={{ background: 'var(--color-green-glow)' }}
-              />
-            </div>
-          </Marca>
-        </div>
-      </Marca>
-
-      <div className="grid grid-cols-2 gap-6 mt-10">
-        <Marca n={3} lado="abajo">
-          <div>
-            <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[--color-cream-mute] mb-2">
-              Nombre del evento
-            </div>
-            <div className="glass-inset px-4 py-[11px] text-[13.5px] text-[--color-cream]">
-              Big Day Caño Negro
-            </div>
-          </div>
-        </Marca>
-
-        <Marca n={4} lado="abajo">
-          <div>
-            <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[--color-cream-mute] mb-2">
-              Palabras que activan el evento
-            </div>
-            <div className="glass-inset px-4 py-[11px] text-[13.5px] text-[--color-cream] truncate">
-              big day, avistamiento, ebird, pajarero
-            </div>
-          </div>
-        </Marca>
-      </div>
-    </div>
-  );
-}
-
-/* ── Asistente de prompts ─────────────────────────────────────── */
-export function PantallaAsistente() {
-  return (
-    <div className="min-w-[560px]">
-      <div className="text-[15px] font-medium text-[--color-cream]">Asistente de prompts</div>
-      <div className="text-[12.5px] text-[--color-cream-mute] mt-1 mb-7">
-        Describí lo que querés agregar, Claude lo redacta y lo inyecta en los agentes que elijas.
-      </div>
-
-      <Marca n={1} lado="izquierda" radio={13}>
-        <div className="glass-inset px-5 py-4 text-[13px] leading-[1.7] text-[--color-cream]">
-          Cuando pregunten cómo llegar desde el aeropuerto de Liberia, ofrecé primero el
-          traslado privado del lodge: 180 dólares por trayecto.
-        </div>
-      </Marca>
-
-      <div className="mt-9">
-        <div className="text-[10.5px] font-semibold uppercase tracking-[0.16em] text-[--color-cream-mute] mb-3">
-          Inyectar en
-        </div>
-        <Marca n={2} lado="derecha" radio={999}>
-          <div className="inline-flex gap-2">
-            <span className={pill}>Soporte</span>
-            <span className={pill}>Big Day</span>
-            <span
-              className="glass-pill inline-flex items-center px-[15px] py-[8px] rounded-full text-[12px] font-medium text-[--color-green-glow]"
-              style={{ boxShadow: '0 0 0 1px var(--color-green-ring)' }}
-            >
-              Ventas
+    <div className="grid min-w-[680px] grid-cols-[minmax(0,1fr)_260px] items-start gap-5">
+      <div className="rounded-[20px] bg-white p-5 shadow-[0_1px_2px_rgba(20,28,16,0.04)]">
+        <div className="flex items-center justify-between">
+          <p className="text-[14px] font-semibold text-[#141613]">Qué sabe y cómo habla cada agente</p>
+          <Marca n={3} lado="arriba" radio={999}>
+            <span className="inline-flex gap-0.5 rounded-full bg-[#F4F5EF] p-1 text-[12px]">
+              <span className="rounded-full bg-[#141613] px-3 py-1 text-white">Ventas</span>
+              <span className="px-3 py-1 text-[#7C8176]">Soporte</span>
+              <span className="px-3 py-1 text-[#7C8176]">Evento</span>
             </span>
-          </div>
-        </Marca>
+          </Marca>
+        </div>
+        <div className="mt-6">
+          <Marca n={4} lado="izquierda" radio={12}>
+            <div className="whitespace-pre-wrap rounded-xl border border-[#E6E7E0] px-4 py-3 font-mono text-[11.5px] leading-[1.7] text-[#3D4238]">
+              {`Eres María, asesora de reservas de Natural Lodge Caño Negro…
+- Dirígete siempre al huésped de "usted".
+- Mensajes cortos. 2-4 oraciones.`}
+            </div>
+          </Marca>
+        </div>
+        <div className="mt-7 flex items-center justify-end gap-2">
+          <Marca n={5} lado="izquierda" radio={999}>
+            <span className="inline-flex rounded-full px-3.5 py-2 text-[12px] font-medium text-[#3D4238] ring-1 ring-inset ring-black/[0.08]">Historial (3)</span>
+          </Marca>
+          <span className="inline-flex rounded-full bg-[#141613] px-4 py-2 text-[12px] font-medium text-white">Guardar cambios</span>
+        </div>
       </div>
 
-      <div className="mt-9">
-        <Marca n={3} lado="derecha" radio={999}>
-          <span
-            className="inline-flex px-[24px] py-[11px] rounded-full text-[13px] font-semibold"
-            style={{
-              background: 'linear-gradient(180deg, var(--color-green-glow), var(--color-green))',
-              color: '#0a1c11',
-            }}
-          >
-            Redactar fragmento
-          </span>
-        </Marca>
+      <div className="rounded-[20px] bg-[#123A2A] p-5 text-white">
+        <div className="flex items-start justify-between">
+          <div>
+            <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[#C0D2C7]">Estado del asistente</p>
+            <p className="mt-1 text-[22px] font-semibold">Encendido</p>
+          </div>
+          <Marca n={1} lado="abajo" radio={999}>
+            <Switch on />
+          </Marca>
+        </div>
+        <div className="mt-6 space-y-3 rounded-2xl bg-white/[0.06] p-3">
+          {[
+            ['WhatsApp', true],
+            ['Instagram', false],
+            ['Messenger', false],
+          ].map(([n, on], i) =>
+            i === 0 ? (
+              <Marca key={String(n)} n={2} lado="izquierda" radio={10}>
+                <div className="flex items-center justify-between text-[13px]">
+                  {n}
+                  <Switch on={Boolean(on)} />
+                </div>
+              </Marca>
+            ) : (
+              <div key={String(n)} className="flex items-center justify-between text-[13px]">
+                {n}
+                <Switch on={Boolean(on)} />
+              </div>
+            ),
+          )}
+        </div>
       </div>
     </div>
   );
 }
 
-/* ── Bandeja de revisión ──────────────────────────────────────── */
-export function PantallaRevision() {
+/* ── Pantalla Probar (/bot/probar) ───────────────────────────── */
+export function PantallaProbar() {
   return (
-    <div className="min-w-[600px]">
-      <Marca n={1} lado="derecha" radio={999}>
-        <div className="inline-flex gap-2">
-          <span
-            className="glass-pill inline-flex items-center px-[15px] py-[8px] rounded-full text-[12px] font-medium text-[--color-green-glow]"
-            style={{ boxShadow: '0 0 0 1px var(--color-green-ring)' }}
-          >
-            Bandeja
-          </span>
-          <span className={pill}>
-            Reglas por revisar&nbsp;<b className="text-[--color-green-glow]">2</b>
-          </span>
-          <span className={pill}>
-            Aplicar al prompt&nbsp;<b className="text-[--color-green-glow]">1</b>
-          </span>
+    <div className="grid min-w-[640px] grid-cols-[minmax(0,1fr)_240px] items-start gap-5">
+      <div className="space-y-3 rounded-[20px] bg-[#F4F5EF] p-4">
+        <div className="flex justify-end">
+          <span className="max-w-[80%] rounded-2xl rounded-br-md bg-[#141613] px-3 py-2 text-[12.5px] text-white">Hi! Is the restaurant open tonight?</span>
+        </div>
+        <div className="flex justify-start">
+          <Marca n={1} lado="derecha" radio={14}>
+            <div className="max-w-[300px] rounded-2xl rounded-bl-md bg-white px-3 py-2 text-[12.5px] text-[#141613]">
+              <span className="mb-1 flex gap-1">
+                <span className="rounded-full bg-[#F0F1EC] px-2 text-[10px] text-[#7C8176]">Ventas</span>
+                <span className="rounded-full bg-[#FDF1DC] px-2 text-[10px] text-[#8A5300]">Pasa al equipo</span>
+              </span>
+              I&apos;d rather confirm tonight&apos;s hours with our team so I don&apos;t give you wrong info.
+            </div>
+          </Marca>
+        </div>
+      </div>
+      <Marca n={2} lado="izquierda" radio={20}>
+        <div className="rounded-[20px] bg-white p-4 text-[12px] text-[#3D4238]">
+          <p className="text-[13px] font-semibold text-[#141613]">Qué haría el asistente</p>
+          <p className="mt-2">Agente: Ventas</p>
+          <p>Idioma: Inglés</p>
+          <p>Al equipo: sí, avisaría y dejaría una tarea</p>
         </div>
       </Marca>
-
-      <div className="flex items-center justify-between gap-4 mt-9">
-        <div className="inline-flex gap-2">
-          <span className={pill}>Por revisar</span>
-          <span className={pill}>Revisadas</span>
-          <span className={pill}>Todas</span>
-        </div>
-        <Marca n={2} lado="izquierda" radio={999}>
-          <span className={pill}>Actualizar bandeja</span>
-        </Marca>
-      </div>
-
-      <div className="mt-9">
-        <Marca n={3} lado="izquierda" radio={13}>
-          <div className="glass-inset px-4 py-3.5">
-            <div className="flex items-center gap-2.5 flex-wrap mb-1.5">
-              <b className="text-[13px] text-[--color-cream]">+50688736424</b>
-              <span className="text-[10px] uppercase tracking-[0.1em] text-[--color-cream-mute]">
-                ventas
-              </span>
-              <span className="text-[10.5px] text-[--color-cream-faint]">01/08/26, 14:37</span>
-              <span className="ml-auto text-[10.5px] text-[--color-cream-faint]">
-                prioridad 75
-              </span>
-            </div>
-            <div className="text-[12.5px] leading-[1.55] text-[--color-cream-dim]">
-              El huésped preguntó cómo llegar desde el aeropuerto de Liberia. El bot solo
-              sugirió transporte público y no resolvió la consulta.
-            </div>
-            <div className="mt-3">
-              <Marca n={4} lado="derecha" radio={999} inline>
-                <span className="inline-flex gap-1.5">
-                  <span
-                    className="px-2.5 py-[3px] rounded-full text-[10px]"
-                    style={{ color: '#FCA5A5', background: 'rgba(239,68,68,.12)' }}
-                  >
-                    Escaló a humano
-                  </span>
-                  <span
-                    className="px-2.5 py-[3px] rounded-full text-[10px] text-[--color-cream-mute]"
-                    style={{ background: 'rgba(255,255,255,.055)' }}
-                  >
-                    Derivado a ventas
-                  </span>
-                </span>
-              </Marca>
-            </div>
-          </div>
-        </Marca>
-      </div>
     </div>
   );
 }

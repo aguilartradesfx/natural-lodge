@@ -2,52 +2,39 @@
 import { useMemo } from 'react';
 import { diffLines } from 'diff';
 
-export function DiffView({ before, after }: { before: string; after: string }) {
+/** Comparativo línea a línea de dos versiones de un prompt: verde lo que entra, rojo lo que sale. */
+export function DiffView({ before, after, alto = 'max-h-96' }: { before: string; after: string; alto?: string }) {
   const parts = useMemo(() => diffLines(before, after), [before, after]);
+  const sinCambios = parts.every((p) => !p.added && !p.removed);
 
   return (
-    <div className="glass-inset overflow-hidden">
-      <div className="text-[11.5px] font-normal leading-relaxed max-h-96 overflow-y-auto py-1">
-        {parts.map((part, i) => {
-          const cls = part.added
-            ? 'text-[--color-green-glow]'
-            : part.removed
-            ? 'text-red-300 line-through opacity-70'
-            : 'text-[--color-cream-mute]';
-          const bg = part.added
-            ? 'rgba(127, 184, 138, 0.10)'
-            : part.removed
-            ? 'rgba(239, 68, 68, 0.10)'
-            : 'transparent';
-          const borderColor = part.added
-            ? 'var(--color-green-ring)'
-            : part.removed
-            ? 'rgba(239, 68, 68, 0.40)'
-            : 'transparent';
-          const prefix = part.added ? '+ ' : part.removed ? '- ' : '  ';
-          return (
-            <pre
-              key={i}
-              className={`whitespace-pre-wrap px-3 py-0.5 ${cls}`}
-              style={{
-                background: bg,
-                boxShadow: `inset 2px 0 0 ${borderColor}`,
-              }}
-            >
-              {part.value
-                .split('\n')
-                .map((line, j, arr) =>
-                  j === arr.length - 1 && line === '' ? null : (
+    <div className="overflow-hidden rounded-2xl border border-[#E6E7E0] bg-[#FAFAF7]">
+      {sinCambios ? (
+        <p className="px-4 py-3 text-[12.5px] text-[#7C8176]">No hay diferencias: el texto es idéntico.</p>
+      ) : (
+        <div className={`${alto} overflow-y-auto py-1.5 font-mono text-[11.5px] leading-relaxed`}>
+          {parts.map((part, i) => {
+            const estilo = part.added
+              ? 'bg-[#EEF8D6] text-[#2F4A0C] shadow-[inset_3px_0_0_#6FA82B]'
+              : part.removed
+                ? 'bg-[#FCEAE2] text-[#B03A0B] line-through decoration-[#B03A0B]/40 shadow-[inset_3px_0_0_#C2410C]'
+                : 'text-[#7C8176]';
+            const prefijo = part.added ? '+ ' : part.removed ? '- ' : '  ';
+            return (
+              <pre key={i} className={`whitespace-pre-wrap break-words px-3 py-0.5 ${estilo}`}>
+                {part.value.split('\n').map((linea, j, arr) =>
+                  j === arr.length - 1 && linea === '' ? null : (
                     <span key={j} className="block">
-                      {prefix}
-                      {line}
+                      {prefijo}
+                      {linea}
                     </span>
                   ),
                 )}
-            </pre>
-          );
-        })}
-      </div>
+              </pre>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

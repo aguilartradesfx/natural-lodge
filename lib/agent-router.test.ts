@@ -141,3 +141,25 @@ describe('decideRoute — agente de evento configurable', () => {
     expect(r).toEqual({ kind: 'agent', agent: 'bigday' });
   });
 });
+
+describe('decideRoute — palabras de escalamiento', () => {
+  it('"operador turístico" no escala: es una agencia presentándose', () => {
+    // Caso real (chatbot_logs #92): "Honestamente no conozco otro operador que lo realice".
+    expect(decideRoute({ message: 'Somos un operador turístico de San José', hasReservation: false })).toEqual({
+      kind: 'agent',
+      agent: 'ventas',
+    });
+    expect(decideRoute({ message: 'Honestamente no conozco otro operador que lo realice', hasReservation: false })).toEqual({
+      kind: 'agent',
+      agent: 'ventas',
+    });
+  });
+
+  it('pedir un operador sí escala', () => {
+    expect(decideRoute({ message: 'quiero hablar con un operador', hasReservation: false })).toEqual({ kind: 'escalation' });
+  });
+
+  it('escala en inglés', () => {
+    expect(decideRoute({ message: 'Can I speak to a human please?', hasReservation: false })).toEqual({ kind: 'escalation' });
+  });
+});

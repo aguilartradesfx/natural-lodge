@@ -1,21 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import type { GhlContact } from '@/lib/ghl';
+import { crearDbFalsa, semillaCrm, type DbFalsa, type Fila, type OpcionesDbFalsa } from '@/lib/prospect-db-falsa.test-helper';
 
-vi.mock('@/lib/api-auth', () => ({
-  requireUser: vi.fn(async () => ({ user: { email: 'x@y.com' }, error: null })),
+// El importador escribe en el CRM propio (Supabase). La sesión del panel se simula y
+// la base es una en memoria que filtra de verdad (lib/prospect-db-falsa.test-helper.ts).
+let falsa: DbFalsa;
+vi.mock('@/lib/crm/panel', () => ({
+  requireApi: vi.fn(async () => ({ user: { email: 'x@y.com' }, autor: 'x@y.com', db: falsa.db })),
 }));
-
-const ghl = {
-  searchContacts: vi.fn(async (): Promise<GhlContact[]> => []),
-  createContact: vi.fn(async () => ({ id: 'c1' })),
-  updateContact: vi.fn(async () => ({ id: 'c1' })),
-  createNote: vi.fn(async () => {}),
-  createOpportunity: vi.fn(async () => ({ id: 'o1' })),
-  getPipelines: vi.fn(async () => [{ id: 'p1', name: 'Travel Agency Partnerships', stages: [{ id: 's1', name: 'New Prospect' }] }]),
-  getCustomFields: vi.fn(async () => [{ id: 'f1', name: 'Lead Score' }]),
-  addContactTags: vi.fn(async (_id: string, _tags: string[]) => {}),
-};
-vi.mock('@/lib/ghl', () => ghl);
 
 vi.mock('@/lib/prospect-summary', () => ({
   summarizeBatch: vi.fn(async () => ({ text: 'resumen', alerts: [] })),
@@ -42,11 +33,18 @@ function req(fileName: string, dryRun: boolean, startSequence = false): Request 
   return new Request(url, { method: 'POST', body: form });
 }
 
+function crm(contactos: Fila[] = [], opts: OpcionesDbFalsa = {}) {
+  const semilla = semillaCrm();
+  semilla.contactos = contactos;
+  falsa = crearDbFalsa(semilla, opts);
+}
+
+const creados = () => falsa.tablas.contactos.filter((c) => c.origen === 'importado_archivo');
+const notas = () => falsa.tablas.actividades.filter((a) => a.tipo === 'nota');
+const oportunidadesNuevas = () => falsa.tablas.oportunidades.filter((o) => o.id !== 'o-viejo');
+
 beforeEach(() => {
-  Object.values(ghl).forEach((f) => f.mockClear?.());
-  // Reset return values that individual tests may override, so nothing bleeds
-  // into the next test (mockClear() only resets call history, not implementation).
-  ghl.searchContacts.mockResolvedValue([]);
+  crm();
   errorLog.logWorkflowError.mockClear();
 });
 
@@ -71,34 +69,45 @@ describe('POST /api/contacts/import', () => {
     expect(arg.context?.filas).toBe(20);
   });
 
-  it('dryRun devuelve preview y NO toca GHL', async () => {
+  it('dryRun devuelve preview y NO escribe en el CRM', async () => {
     const { POST } = await import('./route');
     const res = await POST(req('prospects.csv', true));
     const body = await res.json();
     expect(body.ok).toBe(true);
     expect(body.preview.length).toBe(20);
     expect(body.metrics.total).toBe(20);
-    expect(ghl.createContact).not.toHaveBeenCalled();
+    expect(falsa.tablas.contactos).toHaveLength(0);
+    expect(falsa.tablas.actividades).toHaveLength(0);
   });
 
-  it('ejecución real crea contactos, tags, nota y oportunidad', async () => {
+  it('ejecución real crea contactos con etiquetas, nota y oportunidad', async () => {
     const { POST } = await import('./route');
     const res = await POST(req('prospects.csv', false));
     const body = await res.json();
     expect(body.ok).toBe(true);
     expect(body.report.created).toBe(20);
-    expect(ghl.createContact).toHaveBeenCalledTimes(20);
-    expect(ghl.addContactTags).toHaveBeenCalledTimes(20);
-    expect(ghl.createNote).toHaveBeenCalledTimes(20);
-    expect(ghl.createOpportunity).toHaveBeenCalledTimes(20);
+    expect(body.report.failed).toEqual([]);
+    expect(creados()).toHaveLength(20);
+    expect(creados().every((c) => c.tipo === 'agencia' && c.etiquetas.length > 0)).toBe(true);
+    expect(creados().every((c) => c.atribucion.importado_por === 'x@y.com')).toBe(true);
+    expect(notas()).toHaveLength(20);
+    expect(oportunidadesNuevas()).toHaveLength(20);
+    expect(oportunidadesNuevas().every((o) => o.etapa_id === 'e-nuevo')).toBe(true);
     expect(body.report.pipelineResolved).toBe(true);
-    // getCustomFields mock only resolves "Lead Score"; the mapper also emits
-    // "Priority" (among others), which should be collected as missing.
-    expect(body.report.missingCustomFields).toContain('Priority');
+    expect(body.report.missingCustomFields).toEqual([]);
   });
 
   it('un fallo por fila no aborta el lote', async () => {
-    ghl.createContact.mockRejectedValueOnce(new Error('GHL 500'));
+    let primera = true;
+    crm([], {
+      fallar: (t, modo) => {
+        if (t === 'contactos' && modo === 'insert' && primera) {
+          primera = false;
+          return 'connection reset';
+        }
+        return null;
+      },
+    });
     const { POST } = await import('./route');
     const res = await POST(req('prospects.csv', false));
     const body = await res.json();
@@ -106,130 +115,95 @@ describe('POST /api/contacts/import', () => {
     expect(body.report.created).toBe(19);
   });
 
+  it('si no se puede revisar la base: 500 con el motivo, registrado, y nada creado', async () => {
+    crm([], { fallar: (t, modo) => (t === 'contactos' && modo === 'select' ? 'timeout' : null) });
+    const { POST } = await import('./route');
+    const res = await POST(req('prospects.csv', false));
+    expect(res.status).toBe(500);
+    expect((await res.json()).error).toContain('timeout');
+    expect(errorLog.logWorkflowError).toHaveBeenCalledTimes(1);
+    expect(errorLog.logWorkflowError.mock.calls[0][0].node).toBe('importacion');
+    expect(falsa.tablas.contactos).toHaveLength(0);
+  });
+
   it('dedup por correo: el contacto existente se reporta como duplicado, el resto se crea', async () => {
-    ghl.searchContacts.mockResolvedValue([
+    crm([
       {
         id: 'existing-cindy',
         email: 'cworsley@thetravelagentnextdoor.com',
-        phone: '',
-        firstName: 'Cindy',
-        lastName: 'Worsley',
-        companyName: 'The Travel Agent Next Door',
+        telefono: null,
+        nombre: 'Cindy',
+        apellidos: 'Worsley',
+        empresa: 'The Travel Agent Next Door',
+        etiquetas: ['b2b-agent'],
+        campos: {},
       },
     ]);
     const { POST } = await import('./route');
     const res = await POST(req('prospects.csv', false));
     const body = await res.json();
-    expect(ghl.updateContact).not.toHaveBeenCalled();
-    expect(ghl.createContact).toHaveBeenCalledTimes(19);
     expect(body.report.updated).toBe(0);
     expect(body.report.created).toBe(19);
     expect(body.report.duplicates).toHaveLength(1);
     expect(body.report.duplicates[0].existingId).toBe('existing-cindy');
     expect(body.report.duplicates[0].matchedBy).toBe('email');
-    expect(
-      body.report.created + body.report.updated + body.report.failed.length + body.report.duplicates.length,
-    ).toBe(20);
-    // La fila duplicada no debe generar una nota/oportunidad.
-    expect(ghl.createNote).toHaveBeenCalledTimes(19);
-    expect(ghl.createOpportunity).toHaveBeenCalledTimes(19);
+    expect(body.report.created + body.report.updated + body.report.failed.length + body.report.duplicates.length).toBe(20);
+    // La fila duplicada no genera nota ni oportunidad, ni toca al existente.
+    expect(notas()).toHaveLength(19);
+    expect(oportunidadesNuevas()).toHaveLength(19);
+    expect(falsa.tablas.contactos.find((c) => c.id === 'existing-cindy')!.etiquetas).toEqual(['b2b-agent']);
   });
 
   it('dedup por teléfono: el contacto existente se reporta como duplicado, el resto se crea', async () => {
-    ghl.searchContacts.mockResolvedValue([
-      {
-        id: 'existing-tricia',
-        email: '',
-        phone: '647-404-4155',
-        firstName: 'Tricia',
-        lastName: 'Madill',
-        companyName: 'Pure Magic Vacations',
-      },
+    crm([
+      { id: 'existing-tricia', email: null, telefono: '+16474044155', nombre: 'Tricia', apellidos: 'Madill', empresa: 'Pure Magic Vacations', etiquetas: [], campos: {} },
     ]);
     const { POST } = await import('./route');
     const res = await POST(req('prospects.csv', false));
     const body = await res.json();
-    expect(ghl.updateContact).not.toHaveBeenCalled();
-    expect(ghl.createContact).toHaveBeenCalledTimes(19);
-    expect(body.report.updated).toBe(0);
     expect(body.report.created).toBe(19);
     expect(body.report.duplicates).toHaveLength(1);
     expect(body.report.duplicates[0].existingId).toBe('existing-tricia');
     expect(body.report.duplicates[0].matchedBy).toBe('phone');
-    expect(
-      body.report.created + body.report.updated + body.report.failed.length + body.report.duplicates.length,
-    ).toBe(20);
-    // La fila duplicada no debe generar una nota/oportunidad.
-    expect(ghl.createNote).toHaveBeenCalledTimes(19);
-    expect(ghl.createOpportunity).toHaveBeenCalledTimes(19);
+    expect(notas()).toHaveLength(19);
+    expect(oportunidadesNuevas()).toHaveLength(19);
   });
 
   it('dedup por huella nombre+empresa: el contacto existente se reporta como duplicado, el resto se crea', async () => {
-    ghl.searchContacts.mockResolvedValue([
-      {
-        id: 'existing-julio',
-        email: '',
-        phone: '',
-        firstName: 'Julio',
-        lastName: 'Calas',
-        companyName: 'Anima Adventures / Nexion CA',
-      },
-    ]);
+    crm([{ id: 'existing-julio', email: null, telefono: null, nombre: 'Julio', apellidos: 'Calas', empresa: 'Anima Adventures / Nexion CA', etiquetas: [], campos: {} }]);
     const { POST } = await import('./route');
     const res = await POST(req('prospects.csv', false));
     const body = await res.json();
-    expect(ghl.updateContact).not.toHaveBeenCalled();
-    expect(ghl.createContact).toHaveBeenCalledTimes(19);
-    expect(body.report.updated).toBe(0);
     expect(body.report.created).toBe(19);
     expect(body.report.duplicates).toHaveLength(1);
     expect(body.report.duplicates[0].existingId).toBe('existing-julio');
     expect(body.report.duplicates[0].matchedBy).toBe('fingerprint');
-    expect(
-      body.report.created + body.report.updated + body.report.failed.length + body.report.duplicates.length,
-    ).toBe(20);
-    // La fila duplicada no debe generar una nota/oportunidad.
-    expect(ghl.createNote).toHaveBeenCalledTimes(19);
-    expect(ghl.createOpportunity).toHaveBeenCalledTimes(19);
+    expect(oportunidadesNuevas()).toHaveLength(19);
   });
 
-  it('dedup por teléfono NO sobrescribe a una persona distinta que comparte la línea', async () => {
-    // Un contacto existente con el MISMO teléfono pero OTRA persona (línea de agencia
-    // compartida). No debe actualizarse: se intenta crear (y GHL lo rechazará por duplicado).
-    ghl.searchContacts.mockResolvedValue([
-      {
-        id: 'otra-persona',
-        email: '',
-        phone: '647-404-4155',
-        firstName: 'Otra',
-        lastName: 'Persona',
-        companyName: 'Otra Agencia',
-      },
-    ]);
+  it('dedup por teléfono NO toma a una persona distinta que comparte la línea', async () => {
+    crm([{ id: 'otra-persona', email: null, telefono: '+16474044155', nombre: 'Otra', apellidos: 'Persona', empresa: 'Otra Agencia', etiquetas: [], campos: {} }]);
     const { POST } = await import('./route');
     const res = await POST(req('prospects.csv', false));
     const body = await res.json();
-    expect(ghl.updateContact).not.toHaveBeenCalled();
-    expect(ghl.createContact).toHaveBeenCalledTimes(20);
-    expect(body.report.updated).toBe(0);
+    expect(body.report.duplicates).toHaveLength(0);
     expect(body.report.created).toBe(20);
   });
 
-  it('sin startSequence no pone la etiqueta que dispara los correos', async () => {
+  it('sin startSequence no pone la etiqueta que inscribe en los correos', async () => {
     const { POST } = await import('./route');
-    await POST(req('prospects.csv', false));
-    const todas = ghl.addContactTags.mock.calls.flatMap((c) => c[1] as string[]);
-    expect(todas).not.toContain('secuencia-prospeccion');
+    const body = await (await POST(req('prospects.csv', false))).json();
+    expect(creados().flatMap((c) => c.etiquetas)).not.toContain('secuencia-prospeccion');
+    expect(body.report.sequenceTagged).toBe(0);
   });
 
   it('con startSequence la pone solo en las filas con correo', async () => {
     const { POST } = await import('./route');
-    await POST(req('prospects.csv', false, true));
-    const conEtiqueta = ghl.addContactTags.mock.calls.filter((c) =>
-      (c[1] as string[]).includes('secuencia-prospeccion'),
-    ).length;
+    const body = await (await POST(req('prospects.csv', false, true))).json();
+    const conEtiqueta = creados().filter((c) => c.etiquetas.includes('secuencia-prospeccion'));
     // El fixture trae 20 filas y solo 2 con correo.
-    expect(conEtiqueta).toBe(2);
-    expect(ghl.addContactTags.mock.calls.length).toBe(20);
+    expect(conEtiqueta).toHaveLength(2);
+    expect(conEtiqueta.every((c) => c.email)).toBe(true);
+    expect(body.report.sequenceTagged).toBe(2);
   });
 });

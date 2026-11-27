@@ -28,7 +28,12 @@ export type ProcessedMessage = {
   errorMessage?: string;
   reason?: UnprocessableReason;
   message?: string;
-  messageType: 'text' | 'image' | 'audio' | 'error';
+  /**
+   * `desconocido` es un adjunto que la URL no alcanza a identificar —
+   * Instagram y Facebook los sirven sin extensión. No es un error: el tipo
+   * real se resuelve después, leyendo el `Content-Type` de la descarga.
+   */
+  messageType: 'text' | 'image' | 'audio' | 'desconocido' | 'error';
   attachmentUrl?: string;
   conversationId?: string;
   ghlMessageId?: string;
@@ -150,11 +155,12 @@ export function processLastMessage(
         'no_soportado',
       );
     } else {
-      return unsupported(
-        'Por el momento solo puedo procesar texto, imágenes y audios. Si querés contarme con palabras de qué se trata, con gusto te ayudo.',
-        inboundChannel,
-        'no_soportado',
-      );
+      // La extensión no alcanza: Meta sirve los adjuntos de Instagram y
+      // Facebook desde `lookaside.fbsbx.com/ig_messaging_cdn/?asset_id=...`,
+      // sin extensión ni nombre de archivo. Antes esto respondía "solo puedo
+      // procesar texto, imágenes y audios" y de paso tiraba lo que el huésped
+      // había escrito. El tipo real se decide después, por `Content-Type`.
+      messageType = 'desconocido';
     }
   }
 

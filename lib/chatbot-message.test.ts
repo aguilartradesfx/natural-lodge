@@ -125,3 +125,30 @@ describe('processLastMessage — adjuntos', () => {
     expect(r.messageType).toBe('audio');
   });
 });
+
+describe('processLastMessage — adjuntos sin extensión (Instagram/Facebook)', () => {
+  // Meta entrega los adjuntos por su CDN sin extensión en la URL:
+  // https://lookaside.fbsbx.com/ig_messaging_cdn/?asset_id=...&signature=...
+  const META_CDN =
+    'https://lookaside.fbsbx.com/ig_messaging_cdn/?asset_id=18140220055585452&signature=Ab1W_7oJ';
+
+  it('no descarta el texto que el huésped escribió', () => {
+    // Caso real del 29-ago: llegó "😍" con un sticker adjunto y el bot
+    // contestó "solo puedo procesar texto, imágenes y audios", ignorando
+    // el mensaje. Lo que el huésped escribe nunca se tira.
+    const r = processLastMessage([
+      inbound({ messageType: 'TYPE_INSTAGRAM', body: '😍', attachments: [META_CDN] }),
+    ]);
+    expect(r.procesable).toBe(true);
+    expect(r.message).toBe('😍');
+  });
+
+  it('deja el adjunto para identificarlo por su content-type', () => {
+    const r = processLastMessage([
+      inbound({ messageType: 'TYPE_INSTAGRAM', body: '', attachments: [META_CDN] }),
+    ]);
+    expect(r.procesable).toBe(true);
+    expect(r.messageType).toBe('desconocido');
+    expect(r.attachmentUrl).toBe(META_CDN);
+  });
+})

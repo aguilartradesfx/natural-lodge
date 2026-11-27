@@ -43,3 +43,12 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Respaldos de GHL: datos personales reales
+/backups/
+
+# Copia local de la documentación de Zernio (se baja con: curl -sL https://docs.zernio.com/llms-full.txt -o docs/zernio/llms-full.txt)
+/docs/zernio/*.txt
+
+# Sesiones de prueba de Playwright
+sesion-dev*.json

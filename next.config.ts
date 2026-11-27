@@ -1,7 +1,10 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  async redirects() {
+    // El manual vivía en /panel-guide antes de la plataforma.
+    return [{ source: "/panel-guide", destination: "/guia", permanent: true }];
+  },
 };
 
 export default nextConfig;

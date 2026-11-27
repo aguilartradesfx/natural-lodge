@@ -1,22 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import type { GhlContact } from '@/lib/ghl';
 import type { RawProspect } from '@/lib/prospect-types';
+import { crearDbFalsa, semillaCrm, type DbFalsa, type Fila } from '@/lib/prospect-db-falsa.test-helper';
 
-vi.mock('@/lib/api-auth', () => ({
-  requireUser: vi.fn(async () => ({ user: { email: 'x@y.com' }, error: null })),
+let falsa: DbFalsa;
+vi.mock('@/lib/crm/panel', () => ({
+  requireApi: vi.fn(async () => ({ user: { email: 'x@y.com' }, autor: 'x@y.com', db: falsa.db })),
 }));
-
-const ghl = {
-  searchContacts: vi.fn(async (): Promise<GhlContact[]> => []),
-  createContact: vi.fn(async () => ({ id: 'c1' })),
-  updateContact: vi.fn(async () => ({ id: 'c1' })),
-  createNote: vi.fn(async () => {}),
-  createOpportunity: vi.fn(async () => ({ id: 'o1' })),
-  getPipelines: vi.fn(async () => []),
-  getCustomFields: vi.fn(async () => []),
-  addContactTags: vi.fn(async () => {}),
-};
-vi.mock('@/lib/ghl', () => ghl);
 
 vi.mock('@/lib/error-log', () => ({ logWorkflowError: vi.fn(async () => {}) }));
 
@@ -38,12 +27,16 @@ function req(body: unknown): Request {
   });
 }
 
-beforeEach(() => {
-  Object.values(ghl).forEach((f) => f.mockClear?.());
-  // Reset return values that individual tests may override, so nothing bleeds
-  // into the next test (mockClear() only resets call history, not implementation).
-  ghl.searchContacts.mockResolvedValue([]);
-});
+const ANA: Fila = { id: 'existing-ana', email: 'ana@x.com', telefono: null, nombre: 'Ana', apellidos: 'Pérez', empresa: 'Viajes X', etiquetas: ['b2b-agent'], campos: {} };
+
+function crm(contactos: Fila[] = []) {
+  const semilla = semillaCrm();
+  semilla.contactos = contactos;
+  falsa = crearDbFalsa(semilla);
+}
+
+// Cada prueba arranca con un CRM limpio: nada de una prueba se filtra a la siguiente.
+beforeEach(() => crm());
 
 describe('POST /api/contacts/import/retry', () => {
   it('rechaza body sin filas', async () => {
@@ -58,7 +51,8 @@ describe('POST /api/contacts/import/retry', () => {
     const body = await res.json();
     expect(body.ok).toBe(true);
     expect(body.report.created).toBe(1);
-    expect(ghl.createContact).toHaveBeenCalledTimes(1);
+    expect(falsa.tablas.contactos).toHaveLength(1);
+    expect(falsa.tablas.contactos[0].etiquetas).toContain('import-x');
     expect(body.batchTag).toBe('Import-x');
   });
 
@@ -87,61 +81,42 @@ describe('POST /api/contacts/import/retry', () => {
     expect(res.status).toBe(400);
   });
 
-  it('mode "forceUpdate" actualiza el contacto duplicado y no lo reporta', async () => {
-    ghl.searchContacts.mockResolvedValue([
-      {
-        id: 'existing-ana',
-        email: 'ana@x.com',
-        phone: '',
-        firstName: 'Ana',
-        lastName: 'Pérez',
-        companyName: 'Viajes X',
-      },
-    ]);
+  it('mode "forceUpdate" completa el contacto duplicado, lo marca y no lo reporta', async () => {
+    crm([ANA]);
     const { POST } = await import('./route');
-    const res = await POST(
-      req({ batchTag: 'x', rows: [raw({ email: 'ana@x.com' })], mode: 'forceUpdate' }),
-    );
+    const res = await POST(req({ batchTag: 'x', rows: [raw({ email: 'ana@x.com', phone: '647-404-4155' })], mode: 'forceUpdate' }));
     const body = await res.json();
-    expect(ghl.updateContact).toHaveBeenCalledTimes(1);
+    expect(body.report.updated).toBe(1);
     expect(body.report.duplicates).toHaveLength(0);
+    expect(falsa.tablas.contactos[0].telefono).toBe('+16474044155');
+    expect(falsa.tablas.contactos[0].etiquetas).toContain('duplicado-revisar');
   });
 
-  it('sin mode NO actualiza el contacto duplicado y lo reporta (default seguro)', async () => {
-    ghl.searchContacts.mockResolvedValue([
-      {
-        id: 'existing-ana',
-        email: 'ana@x.com',
-        phone: '',
-        firstName: 'Ana',
-        lastName: 'Pérez',
-        companyName: 'Viajes X',
-      },
-    ]);
+  it('sin mode NO toca el contacto duplicado y lo reporta (default seguro)', async () => {
+    crm([ANA]);
     const { POST } = await import('./route');
     const res = await POST(req({ batchTag: 'x', rows: [raw({ email: 'ana@x.com' })] }));
     const body = await res.json();
-    expect(ghl.updateContact).not.toHaveBeenCalled();
+    expect(body.report.updated).toBe(0);
+    expect(body.report.duplicates).toHaveLength(1);
+    expect(falsa.tablas.contactos[0].etiquetas).toEqual(['b2b-agent']);
+  });
+
+  it('mode "normal" tampoco toca el contacto duplicado y lo reporta', async () => {
+    crm([ANA]);
+    const { POST } = await import('./route');
+    const res = await POST(req({ batchTag: 'x', rows: [raw({ email: 'ana@x.com' })], mode: 'normal' }));
+    const body = await res.json();
+    expect(body.report.updated).toBe(0);
     expect(body.report.duplicates).toHaveLength(1);
   });
 
-  it('mode "normal" tampoco actualiza el contacto duplicado y lo reporta', async () => {
-    ghl.searchContacts.mockResolvedValue([
-      {
-        id: 'existing-ana',
-        email: 'ana@x.com',
-        phone: '',
-        firstName: 'Ana',
-        lastName: 'Pérez',
-        companyName: 'Viajes X',
-      },
-    ]);
+  it('un correo corregido en la bandeja entra como contacto nuevo', async () => {
+    crm([ANA]);
     const { POST } = await import('./route');
-    const res = await POST(
-      req({ batchTag: 'x', rows: [raw({ email: 'ana@x.com' })], mode: 'normal' }),
-    );
+    const res = await POST(req({ batchTag: 'x', rows: [raw({ email: 'ana.nueva@x.com' })], mode: 'normal' }));
     const body = await res.json();
-    expect(ghl.updateContact).not.toHaveBeenCalled();
-    expect(body.report.duplicates).toHaveLength(1);
+    expect(body.report.created).toBe(1);
+    expect(falsa.tablas.contactos).toHaveLength(2);
   });
 });

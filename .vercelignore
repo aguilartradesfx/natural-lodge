@@ -9,3 +9,4 @@ NLCN Chatbot v2 (Supabase-driven prompts + toggle).json
 workflows/
 docs/
 00_PROMPT_PARA_CLAUDE_CODE.md
+backups/

@@ -1,4 +1,4 @@
-import { requireUser } from '@/lib/api-auth';
+import { requireApi } from '@/lib/crm/panel';
 import { parseProspectFile, DEFAULT_SOURCE } from '@/lib/prospect-parser';
 import { validateProspects } from '@/lib/prospect-validator';
 import { mapProspect, deriveBatchTag } from '@/lib/prospect-mapper';
@@ -13,8 +13,8 @@ export const maxDuration = 120;
 const WORKFLOW = 'importador_contactos';
 
 export async function POST(req: Request) {
-  const auth = await requireUser();
-  if (auth.error) return auth.error;
+  const sesion = await requireApi();
+  if ('error' in sesion) return sesion.error;
 
   let form: FormData;
   try {
@@ -50,8 +50,8 @@ export async function POST(req: Request) {
     prospects[0].source && prospects[0].source !== DEFAULT_SOURCE ? prospects[0].source : file.name;
   const batchTag = deriveBatchTag(batchSeed);
 
-  // Todo lo que sigue toca servicios externos (Claude para el resumen, GHL para
-  // crear). Un fallo inesperado acá devolvía un 500 mudo y el motivo real solo
+  // Todo lo que sigue toca servicios externos (Claude para el resumen, la base del
+  // CRM para crear). Un fallo inesperado acá devolvía un 500 mudo y el motivo real solo
   // vivía en la ventana rodante de logs de Vercel — que rota en horas. Esta ruta
   // la dispara una persona con un archivo distinto cada vez, así que el error
   // casi nunca es reproducible después. Se guarda en Supabase y se devuelve.
@@ -74,7 +74,7 @@ export async function POST(req: Request) {
       return Response.json({ ok: true, format, metrics, summary, preview, batchTag });
     }
 
-    const report = await importProspects(mapped, { startSequence });
+    const report = await importProspects(sesion.db, mapped, { startSequence, autor: sesion.autor, batchTag });
     return Response.json({ ok: true, report, batchTag });
   } catch (err) {
     await logWorkflowError({

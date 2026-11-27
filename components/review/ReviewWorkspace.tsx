@@ -1,11 +1,12 @@
 'use client';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import Link from 'next/link';
-import { ArrowLeft, Inbox, ListChecks, FileText } from 'lucide-react';
+import { ClipboardCheck, FileText, Inbox, ListChecks } from 'lucide-react';
 import type { ReviewRow, RuleRow, ReviewDetail } from '@/lib/reviews';
 import type { PromptVersion } from '@/lib/prompt-versions';
-import type { Prompt } from '@/components/AgentWorkspace';
+import type { PromptAgente } from '@/components/bot/tipos';
+import { mensajeError } from '@/components/panel/comun';
+import { EncabezadoEscritorio, EncabezadoMovil, SEGMENTO_CONTENEDOR, segmento, SegmentoMovil } from '@/components/panel/disenio';
 import { ReviewInbox } from './ReviewInbox';
 import { ReviewDetailPanel } from './ReviewDetail';
 import { RulesQueue } from './RulesQueue';
@@ -13,28 +14,32 @@ import { PromptApply } from './PromptApply';
 
 type Tab = 'bandeja' | 'reglas' | 'prompt';
 
+/** Nombre del contacto de cada revisión (por id del CRM o, en las viejas, por id de GHL). */
+export type NombresRevision = Record<string, { nombre: string; id: string }>;
+
 export function ReviewWorkspace({
-  userEmail,
   initialReviews,
   initialRules,
   prompts,
   initialVersions,
+  nombres,
 }: {
-  userEmail: string | null;
   initialReviews: ReviewRow[];
   initialRules: RuleRow[];
-  prompts: Prompt[];
+  prompts: PromptAgente[];
   initialVersions: Record<string, PromptVersion[]>;
+  nombres: NombresRevision;
 }) {
   const router = useRouter();
   const [tab, setTab] = useState<Tab>('bandeja');
   const [detalle, setDetalle] = useState<ReviewDetail | null>(null);
   const [cargando, setCargando] = useState(false);
   const [refrescando, setRefrescando] = useState(false);
-  const [aviso, setAviso] = useState<string | null>(null);
+  const [aviso, setAviso] = useState<{ texto: string; error?: boolean } | null>(null);
 
   const propuestas = initialRules.filter((r) => r.status === 'propuesta').length;
   const aprobadas = initialRules.filter((r) => r.status === 'aprobada').length;
+  const pendientes = initialReviews.filter((r) => r.status === 'pendiente').length;
 
   async function abrirConversacion(id: number) {
     setCargando(true);
@@ -43,8 +48,9 @@ export function ReviewWorkspace({
       const res = await fetch(`/api/reviews/${id}`);
       if (!res.ok) throw new Error('No se pudo cargar la conversación');
       setDetalle((await res.json()) as ReviewDetail);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
-      setAviso(err instanceof Error ? err.message : 'Error desconocido');
+      setAviso({ texto: mensajeError(err, 'Error desconocido'), error: true });
     } finally {
       setCargando(false);
     }
@@ -57,148 +63,103 @@ export function ReviewWorkspace({
       const res = await fetch('/api/reviews/refresh', { method: 'POST' });
       const body = await res.json();
       if (!res.ok) throw new Error(body.error || 'No se pudo actualizar');
-      setAviso(
-        body.creados > 0
-          ? `${body.creados} conversación${body.creados === 1 ? '' : 'es'} nueva${body.creados === 1 ? '' : 's'} en la bandeja.`
-          : 'No hay conversaciones nuevas por revisar.',
-      );
+      setAviso({
+        texto:
+          body.creados > 0
+            ? `${body.creados} conversación${body.creados === 1 ? '' : 'es'} nueva${body.creados === 1 ? '' : 's'} en la bandeja.`
+            : 'No hay conversaciones nuevas por revisar.',
+      });
       router.refresh();
     } catch (err) {
-      setAviso(err instanceof Error ? err.message : 'Error desconocido');
+      setAviso({ texto: mensajeError(err, 'Error desconocido'), error: true });
     } finally {
       setRefrescando(false);
     }
   }
 
+  const pestañas: { id: Tab; label: string; icono: typeof Inbox; n: number }[] = [
+    { id: 'bandeja', label: 'Conversaciones', icono: Inbox, n: pendientes },
+    { id: 'reglas', label: 'Reglas por revisar', icono: ListChecks, n: propuestas },
+    { id: 'prompt', label: 'Aplicar al prompt', icono: FileText, n: aprobadas },
+  ];
+
+  const bajada = 'El bot nunca cambia solo: una persona aprueba cada regla y después el texto exacto que entra al prompt.';
+
   return (
-    <div className="relative z-[2] max-w-[1280px] mx-auto px-5 sm:px-9 pt-7 pb-20">
-      <header className="glass fade-up flex items-center justify-between gap-4 px-5 py-3.5 relative overflow-hidden">
-        <div className="absolute top-0 left-[20%] right-[20%] h-px green-line opacity-50" />
-        <div className="flex items-center gap-3 min-w-0">
-          <Link
-            href="/"
-            className="glass-pill inline-flex items-center gap-2 px-3.5 py-[7px] rounded-full text-[--color-cream-dim] text-[12.5px] hover:text-[--color-cream] transition"
-          >
-            <ArrowLeft size={14} />
-            Panel
-          </Link>
-          <div className="min-w-0 leading-[1.2]">
-            <div className="text-[16px] font-medium text-[--color-cream] tracking-tight">
-              Revisión
-            </div>
-            <div className="text-[10.5px] font-medium text-[--color-cream-mute] uppercase tracking-[0.16em] mt-[2px]">
-              Conversaciones y aprendizaje
-            </div>
-          </div>
-        </div>
-        {userEmail && (
-          <span className="hidden md:inline text-[12.5px] text-[--color-cream-mute] truncate max-w-[220px]">
-            {userEmail}
+    <>
+      <EncabezadoMovil sobretitulo="Asistente IA" titulo="Revisión" bajada={bajada} />
+      <EncabezadoEscritorio
+        sobretitulo="Asistente IA"
+        titulo="Revisión."
+        bajada={bajada}
+        acciones={
+          <span className="inline-flex h-10 items-center gap-2 rounded-full bg-white px-4 text-[13px] text-[#3D4238] ring-1 ring-inset ring-black/[0.06]">
+            <ClipboardCheck className="h-4 w-4 text-[#4D6E16]" aria-hidden />
+            {pendientes} por revisar
           </span>
-        )}
-      </header>
+        }
+      />
 
-      <nav className="flex flex-wrap gap-2 mt-5 fade-up fade-up-1">
-        <TabPill
-          activa={tab === 'bandeja'}
-          onClick={() => setTab('bandeja')}
-          icon={<Inbox size={14} />}
-        >
-          Bandeja
-        </TabPill>
-        <TabPill
-          activa={tab === 'reglas'}
-          onClick={() => setTab('reglas')}
-          icon={<ListChecks size={14} />}
-          badge={propuestas}
-        >
-          Reglas por revisar
-        </TabPill>
-        <TabPill
-          activa={tab === 'prompt'}
-          onClick={() => setTab('prompt')}
-          icon={<FileText size={14} />}
-          badge={aprobadas}
-        >
-          Aplicar al prompt
-        </TabPill>
-      </nav>
-
-      {aviso && (
-        <p className="glass-inset mt-4 px-4 py-2.5 text-[12.5px] text-[--color-cream-dim]">
-          {aviso}
-        </p>
-      )}
-
-      <div className="mt-5">
-        {tab === 'bandeja' &&
-          (detalle ? (
-            <ReviewDetailPanel
-              detalle={detalle}
-              onCerrar={() => setDetalle(null)}
-              onGuardado={() => {
+      <div className="mb-4 hidden lg:block">
+        <div role="tablist" aria-label="Secciones de revisión" className={SEGMENTO_CONTENEDOR}>
+          {pestañas.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              role="tab"
+              aria-selected={tab === p.id}
+              onClick={() => {
+                setTab(p.id);
                 setDetalle(null);
-                router.refresh();
               }}
-            />
-          ) : (
-            <ReviewInbox
-              reviews={initialReviews}
-              cargando={cargando}
-              refrescando={refrescando}
-              onAbrir={abrirConversacion}
-              onActualizar={actualizarBandeja}
-            />
+              className={`${segmento(tab === p.id)} inline-flex items-center gap-2`}
+            >
+              <p.icono className="h-3.5 w-3.5" aria-hidden />
+              {p.label}
+              {p.n > 0 ? (
+                <span className={`rounded-full px-1.5 text-[11px] font-semibold tabular-nums ${tab === p.id ? 'bg-[#C6F36B] text-[#141613]' : 'bg-[#F0F1EC] text-[#3D4238]'}`}>{p.n}</span>
+              ) : null}
+            </button>
           ))}
-
-        {tab === 'reglas' && (
-          <RulesQueue
-            rules={initialRules.filter((r) => r.status === 'propuesta')}
-            onCambio={() => router.refresh()}
-          />
-        )}
-
-        {tab === 'prompt' && (
-          <PromptApply
-            prompts={prompts}
-            rules={initialRules.filter((r) => r.status === 'aprobada')}
-            versiones={initialVersions}
-            onCambio={() => router.refresh()}
-          />
-        )}
+        </div>
       </div>
-    </div>
-  );
-}
+      <SegmentoMovil
+        etiqueta="Secciones de revisión"
+        className="mb-3 lg:hidden"
+        opciones={pestañas.map((p) => ({ id: p.id, label: `${p.id === 'bandeja' ? 'Charlas' : p.id === 'reglas' ? 'Reglas' : 'Prompt'}${p.n ? ` · ${p.n}` : ''}` }))}
+        valor={tab}
+        onCambiar={(v) => {
+          setTab(v as Tab);
+          setDetalle(null);
+        }}
+      />
 
-function TabPill({
-  activa,
-  onClick,
-  icon,
-  badge,
-  children,
-}: {
-  activa: boolean;
-  onClick: () => void;
-  icon: React.ReactNode;
-  badge?: number;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      onClick={onClick}
-      className={`glass-pill inline-flex items-center gap-2 px-4 py-[9px] rounded-full text-[12.5px] font-medium transition-all duration-200 ${
-        activa ? 'text-[--color-green-glow]' : 'text-[--color-cream-dim] hover:text-[--color-cream]'
-      }`}
-      style={activa ? { boxShadow: '0 0 0 1px var(--color-green-ring)' } : undefined}
-    >
-      <span className="opacity-85">{icon}</span>
-      {children}
-      {badge !== undefined && badge > 0 && (
-        <span className="ml-1 px-1.5 py-px rounded-full text-[10.5px] text-[--color-green-glow] bg-[--color-green-soft]">
-          {badge}
-        </span>
+      {aviso ? (
+        <p role={aviso.error ? 'alert' : 'status'} className={`mb-4 rounded-xl px-4 py-2.5 text-[13px] ${aviso.error ? 'border border-red-200 bg-red-50 text-red-700' : 'bg-[#EEF8D6] text-[#2F4A0C]'}`}>
+          {aviso.texto}
+        </p>
+      ) : null}
+
+      {tab === 'bandeja' &&
+        (detalle ? (
+          <ReviewDetailPanel
+            detalle={detalle}
+            nombre={detalle.review.contact_id ? nombres[detalle.review.contact_id] : undefined}
+            onCerrar={() => setDetalle(null)}
+            onGuardado={() => {
+              setDetalle(null);
+              router.refresh();
+            }}
+          />
+        ) : (
+          <ReviewInbox reviews={initialReviews} nombres={nombres} cargando={cargando} refrescando={refrescando} onAbrir={abrirConversacion} onActualizar={actualizarBandeja} />
+        ))}
+
+      {tab === 'reglas' && <RulesQueue rules={initialRules.filter((r) => r.status === 'propuesta')} prompts={prompts} onCambio={() => router.refresh()} />}
+
+      {tab === 'prompt' && (
+        <PromptApply prompts={prompts} rules={initialRules.filter((r) => r.status === 'aprobada')} versiones={initialVersions} onCambio={() => router.refresh()} />
       )}
-    </button>
+    </>
   );
 }

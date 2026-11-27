@@ -1,26 +1,49 @@
 'use client';
 import { useMemo, useState } from 'react';
-import { Loader2, RefreshCw } from 'lucide-react';
+import { ChevronRight, Loader2, MessagesSquare, RefreshCw } from 'lucide-react';
 import { SIGNAL_LABELS, type Signal } from '@/lib/conversation-episodes';
 import type { ReviewRow } from '@/lib/reviews';
+import { fechaRelativa, formatoTelefono, PastillasFiltro, Vacio } from '@/components/panel/comun';
+import { ChipEstado, TARJETA } from '@/components/panel/disenio';
+import type { NombresRevision } from './ReviewWorkspace';
 
 const ESTADOS = [
-  { valor: 'pendiente', etiqueta: 'Por revisar' },
-  { valor: 'revisada', etiqueta: 'Revisadas' },
-  { valor: '', etiqueta: 'Todas' },
+  { id: 'pendiente', label: 'Por revisar' },
+  { id: 'revisada', label: 'Revisadas' },
+  { id: '', label: 'Todas' },
 ] as const;
 
-/** Señales que pintan el chip en rojo; el resto va en tono neutro. */
+/** Señales que van en rojo; el resto en tono neutro. */
 const SEÑALES_GRAVES: Signal[] = ['escalamiento', 'error_bot'];
+
+const AGENTE: Record<string, string> = { ventas: 'Ventas', soporte: 'Soporte', bigday: 'Evento', escalamiento: 'Escalamiento', sistema: 'Sistema', desconocido: 'Sin agente' };
+
+const DESENLACE: Record<string, string> = {
+  resuelto: 'Resuelto',
+  sin_resolver: 'Sin resolver',
+  escalado: 'Escalado',
+  derivado_ventas: 'Pasado a ventas',
+  indeterminado: 'No se sabe',
+};
+
+/** Quién: el nombre del contacto si lo tenemos, si no el teléfono. Nunca "contacto:<id>". */
+export function quienEs(r: Pick<ReviewRow, 'phone' | 'contact_id'>, nombres: NombresRevision): string {
+  const n = r.contact_id ? nombres[r.contact_id]?.nombre : null;
+  if (n) return n;
+  if (r.phone && !r.phone.startsWith('contacto:')) return formatoTelefono(r.phone) || r.phone;
+  return 'Contacto sin teléfono';
+}
 
 export function ReviewInbox({
   reviews,
+  nombres,
   cargando,
   refrescando,
   onAbrir,
   onActualizar,
 }: {
   reviews: ReviewRow[];
+  nombres: NombresRevision;
   cargando: boolean;
   refrescando: boolean;
   onAbrir: (id: number) => void;
@@ -30,136 +53,73 @@ export function ReviewInbox({
   const [agente, setAgente] = useState<string>('');
 
   const agentes = useMemo(() => [...new Set(reviews.map((r) => r.agente))].sort(), [reviews]);
-
-  const visibles = useMemo(
-    () =>
-      reviews.filter((r) => (!estado || r.status === estado) && (!agente || r.agente === agente)),
-    [reviews, estado, agente],
-  );
+  const visibles = useMemo(() => reviews.filter((r) => (!estado || r.status === estado) && (!agente || r.agente === agente)), [reviews, estado, agente]);
 
   return (
-    <section className="glass fade-up fade-up-2 p-5">
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-        <div className="flex flex-wrap items-center gap-2">
-          {ESTADOS.map((e) => (
-            <FiltroPill
-              key={e.valor}
-              activo={estado === e.valor}
-              onClick={() => setEstado(e.valor)}
-            >
-              {e.etiqueta}
-            </FiltroPill>
-          ))}
-          <span className="w-px h-4 bg-[--color-glass-border] mx-1" />
-          <FiltroPill activo={agente === ''} onClick={() => setAgente('')}>
-            Todos los agentes
-          </FiltroPill>
-          {agentes.map((a) => (
-            <FiltroPill key={a} activo={agente === a} onClick={() => setAgente(a)}>
-              {a}
-            </FiltroPill>
-          ))}
+    <section className={`rounded-[19px] border border-[#E9ECE3] bg-white p-[17px] lg:p-6 ${TARJETA}`}>
+      <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex min-w-0 flex-col gap-2">
+          <PastillasFiltro etiqueta="Estado" opciones={ESTADOS.map((e) => ({ id: e.id, label: e.label }))} valor={estado} onCambiar={setEstado} />
+          <PastillasFiltro
+            etiqueta="Agente"
+            opciones={[{ id: '', label: 'Todos los agentes' }, ...agentes.map((a) => ({ id: a, label: AGENTE[a] ?? a }))]}
+            valor={agente}
+            onCambiar={setAgente}
+          />
         </div>
-
         <button
+          type="button"
           onClick={onActualizar}
           disabled={refrescando}
-          className="glass-pill inline-flex items-center gap-2 px-4 py-[9px] rounded-full text-[--color-cream-dim] text-[12.5px] font-medium hover:text-[--color-cream] transition disabled:opacity-60"
+          className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-full bg-white px-4 text-[13px] font-medium text-[#141613] ring-1 ring-inset ring-black/[0.08] transition hover:bg-[#F6F7F2] disabled:opacity-60 max-lg:min-h-11"
         >
-          {refrescando ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
-          Actualizar bandeja
+          {refrescando ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <RefreshCw className="h-4 w-4" aria-hidden />}
+          Buscar conversaciones nuevas
         </button>
       </div>
 
-      {cargando && (
-        <p className="text-[12.5px] text-[--color-cream-mute] px-1 py-2">Abriendo conversación…</p>
-      )}
+      {cargando ? (
+        <p className="flex items-center gap-2 px-1 pb-3 text-[12.5px] text-[#7C8176]">
+          <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+          Abriendo conversación…
+        </p>
+      ) : null}
 
       {visibles.length === 0 ? (
-        <p className="text-[13px] text-[--color-cream-mute] px-1 py-6 text-center">
-          No hay conversaciones con esos filtros. Probá con &ldquo;Todas&rdquo; o apretá
-          &ldquo;Actualizar bandeja&rdquo;.
-        </p>
+        <Vacio icono={<MessagesSquare className="h-5 w-5" />} texto="No hay conversaciones con esos filtros. Probá con «Todas» o buscá conversaciones nuevas." />
       ) : (
-        <ul className="flex flex-col gap-2">
+        <ul className="divide-y divide-[#E6E7E0]">
           {visibles.map((r) => (
             <li key={r.id}>
-              <button
-                onClick={() => onAbrir(r.id)}
-                className="glass-inset w-full text-left px-4 py-3 hover:-translate-y-[1px] transition-transform"
-              >
-                <div className="flex flex-wrap items-center gap-2 mb-1.5">
-                  <span className="text-[13px] text-[--color-cream] font-medium">{r.phone}</span>
-                  <span className="text-[11px] text-[--color-cream-mute] uppercase tracking-[0.1em]">
-                    {r.agente}
-                  </span>
-                  <span className="text-[11px] text-[--color-cream-faint]">
-                    {new Date(r.window_end).toLocaleString('es-CR', {
-                      timeZone: 'America/Costa_Rica',
-                      dateStyle: 'short',
-                      timeStyle: 'short',
-                    })}
-                  </span>
-                  {r.status === 'revisada' && (
-                    <span className="text-[11px] text-[--color-green-glow]">revisada</span>
-                  )}
-                  <span className="ml-auto text-[11px] text-[--color-cream-faint]">
-                    prioridad {r.priority}
-                  </span>
-                </div>
-
-                <p className="text-[12.5px] text-[--color-cream-dim] leading-relaxed line-clamp-2">
-                  {r.summary || 'Sin resumen'}
-                </p>
-
-                {r.signals.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5 mt-2">
+              <button type="button" onClick={() => onAbrir(r.id)} className="group flex w-full items-start gap-3 py-3.5 text-left transition hover:bg-[#FAFAF7] lg:-mx-3 lg:w-[calc(100%+1.5rem)] lg:rounded-xl lg:px-3">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className="text-[14px] font-semibold text-[#141613]">{quienEs(r, nombres)}</span>
+                    <span className="text-[12px] text-[#7C8176]">{AGENTE[r.agente] ?? r.agente}</span>
+                    <span className="text-[12px] text-[#A3A79C]">· {fechaRelativa(r.window_end)}</span>
+                    {r.status === 'revisada' ? <ChipEstado tono="lima">Revisada</ChipEstado> : null}
+                  </div>
+                  <p className="mt-1 line-clamp-2 text-[13px] leading-relaxed text-[#3D4238]">{r.summary || 'Sin resumen'}</p>
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {r.outcome ? <ChipEstado tono="gris" punto={false}>{DESENLACE[r.outcome] ?? r.outcome}</ChipEstado> : null}
                     {r.signals.map((s) => (
-                      <span
-                        key={s}
-                        className="px-2 py-px rounded-full text-[10.5px]"
-                        style={
-                          SEÑALES_GRAVES.includes(s)
-                            ? { color: '#fca5a5', background: 'rgba(239,68,68,0.10)' }
-                            : {
-                                color: 'var(--color-cream-mute)',
-                                background: 'var(--color-glass-2)',
-                              }
-                        }
-                      >
+                      <ChipEstado key={s} tono={SEÑALES_GRAVES.includes(s) ? 'rojo' : 'ambar'}>
                         {SIGNAL_LABELS[s] ?? s}
-                      </span>
+                      </ChipEstado>
                     ))}
                   </div>
-                )}
+                </div>
+                <div className="flex shrink-0 flex-col items-end gap-1 pt-0.5">
+                  <span className="rounded-full bg-[#F0F1EC] px-2 py-0.5 text-[11px] font-semibold tabular-nums text-[#3D4238]" title="Prioridad: señales + riesgo que estimó la IA">
+                    {r.priority}
+                  </span>
+                  <ChevronRight className="h-4 w-4 text-[#A3A79C] transition group-hover:text-[#141613]" aria-hidden />
+                </div>
               </button>
             </li>
           ))}
         </ul>
       )}
     </section>
-  );
-}
-
-function FiltroPill({
-  activo,
-  onClick,
-  children,
-}: {
-  activo: boolean;
-  onClick: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      onClick={onClick}
-      className={`px-3 py-1.5 rounded-full text-[12px] transition ${
-        activo
-          ? 'text-[--color-green-glow] bg-[--color-green-soft]'
-          : 'text-[--color-cream-mute] hover:text-[--color-cream-dim]'
-      }`}
-    >
-      {children}
-    </button>
   );
 }

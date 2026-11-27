@@ -1,39 +1,31 @@
+import { after } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { parseOrbePayload } from '@/lib/orbe-parser';
-import {
-  upsertContact,
-  addContactTags,
-  createAppointment,
-  deleteAppointment,
-  fireInboundWebhook,
-  GHL_INBOUND_HOOKS,
-} from '@/lib/ghl';
+import { agregarEtiquetas, quitarEtiquetas, registrarActividad, registrarLead } from '@/lib/crm/contactos';
+import { dispararAutomatizacion } from '@/lib/automatizaciones/motor';
+import { ETIQUETAS_CICLO, ETIQUETA_CANCELADA, ETIQUETA_CONFIRMADA, decidirAccion, type AccionReserva } from '@/lib/automatizaciones/ciclo';
 import { logWorkflowError } from '@/lib/error-log';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
 
 const WORKFLOW = 'flujo_1_orbe';
 
-// Guarda el id de la cita en la reserva, chequeando el error (Supabase
-// NO lanza solo) y evitando el no-op silencioso de un id undefined.
-async function saveAppointmentId(
-  supabase: ReturnType<typeof createAdminClient>,
-  idReserva: string,
-  appointmentId: string | undefined,
-) {
-  if (!appointmentId) {
-    throw new Error(`createAppointment no devolvió id para ${idReserva}`);
-  }
-  const { error } = await supabase
-    .from('reservas_orbe')
-    .update({ ghl_appointment_id: appointmentId })
-    .eq('id_reserva_principal', idReserva);
-  if (error) throw error;
-}
+// Reservas de Orbe (antes Flujo 1 de n8n → GHL). Cada notificación:
+//   1. se deduplica por id_evento y queda en logs_webhook_orbe (historial inmutable),
+//   2. actualiza reservas_orbe,
+//   3. crea o completa al huésped en el CRM (registrarLead: tipo huésped, origen orbe) y lo
+//      enlaza a la reserva,
+//   4. queda en su historial (actividad 'reserva') con la etiqueta «Confirmada ✅» o «Cancelado ❌»,
+//   5. después de responder, dispara "Reserva confirmada" o "Reserva cancelada" (que solo
+//      envían si están encendidas en /automatizaciones).
+// Ya no crea citas ni contactos en GHL.
+
+type Reserva = ReturnType<typeof parseOrbePayload>;
 
 // Columnas que se escriben tanto en el historial como en la reserva.
-function reservaColumns(r: ReturnType<typeof parseOrbePayload>) {
+function reservaColumns(r: Reserva) {
   return {
     id_evento: r.id_evento,
     id_reserva_principal: r.id_reserva_principal,
@@ -61,14 +53,20 @@ function reservaColumns(r: ReturnType<typeof parseOrbePayload>) {
   };
 }
 
+const ymd = (iso: string | null) => (iso ? iso.slice(0, 10) : '?');
+
+function resumenReserva(r: Reserva, accion: AccionReserva): string {
+  const quien = `${r.nombre} ${r.apellido}`.trim();
+  const base = `Reserva ${r.id_reserva_principal}${quien ? ` - ${quien}` : ''} · del ${ymd(r.check_in)} al ${ymd(r.check_out)}`;
+  const que = { crear: 'nueva', actualizar: 'modificada', cancelar: 'cancelada', sin_accion: 'sin cambios' }[accion];
+  return `${base} (${que})`;
+}
+
 export async function POST(req: Request) {
-  // ── Seguridad opcional: secreto compartido (reemplaza el path-UUID de n8n) ──
+  // ── Seguridad opcional: secreto compartido ──
   const secret = process.env.ORBE_WEBHOOK_SECRET;
   if (secret) {
-    const provided =
-      req.headers.get('x-orbe-secret') ||
-      new URL(req.url).searchParams.get('secret') ||
-      '';
+    const provided = req.headers.get('x-orbe-secret') || new URL(req.url).searchParams.get('secret') || '';
     if (provided !== secret) {
       return Response.json({ error: 'No autorizado' }, { status: 401 });
     }
@@ -81,9 +79,9 @@ export async function POST(req: Request) {
     return Response.json({ error: 'JSON inválido' }, { status: 400 });
   }
 
-  const supabase = createAdminClient();
+  const db = createAdminClient();
 
-  let r: ReturnType<typeof parseOrbePayload>;
+  let r: Reserva;
   try {
     r = parseOrbePayload(rawBody);
   } catch (err) {
@@ -92,129 +90,105 @@ export async function POST(req: Request) {
   }
 
   if (!r.id_reserva_principal) {
-    return Response.json(
-      { error: 'Payload sin id_reserva_principal' },
-      { status: 422 },
-    );
+    return Response.json({ error: 'Payload sin id_reserva_principal' }, { status: 422 });
   }
 
   try {
-    // 1) Dedup por id_evento ────────────────────────────────────────
+    // 1) Dedup por id_evento ──
     if (r.id_evento) {
-      const { data: dup } = await supabase
-        .from('logs_webhook_orbe')
-        .select('id')
-        .eq('id_evento', r.id_evento)
-        .limit(1)
-        .maybeSingle();
-      if (dup) {
-        return Response.json({ ok: true, duplicado: true, id_evento: r.id_evento });
+      const { data: dup, error } = await db.from('logs_webhook_orbe').select('id').eq('id_evento', r.id_evento).limit(1).maybeSingle();
+      if (error) throw error;
+      if (dup) return Response.json({ ok: true, duplicado: true, id_evento: r.id_evento });
+    }
+
+    // 2) Historial inmutable ──
+    const { error: errLog } = await db.from('logs_webhook_orbe').insert(reservaColumns(r));
+    if (errLog) throw errLog;
+
+    // 3) Lo que había antes y la reserva actualizada ──
+    const { data: previa, error: errPrevia } = await db
+      .from('reservas_orbe')
+      .select('id, estado, contacto_id')
+      .eq('id_reserva_principal', r.id_reserva_principal)
+      .maybeSingle();
+    if (errPrevia) throw errPrevia;
+
+    const { data: reserva, error: errUpsert } = await db
+      .from('reservas_orbe')
+      .upsert(reservaColumns(r), { onConflict: 'id_reserva_principal' })
+      .select('id, estado, contacto_id')
+      .single();
+    if (errUpsert) throw errUpsert;
+
+    const estado: string = reserva?.estado ?? r.estado;
+    const accion = decidirAccion(previa ? previa.estado ?? '' : null, estado);
+
+    // 4) Huésped en el CRM ──
+    let contactoId: string | null = reserva?.contacto_id ?? previa?.contacto_id ?? null;
+    if (r.email || r.telefono || !contactoId) {
+      const { contacto } = await registrarLead(db, {
+        nombre: r.nombre || null,
+        apellidos: r.apellido || null,
+        email: r.email || null,
+        telefono: r.telefono || null,
+        tipo: 'huesped',
+        origen: 'orbe',
+      });
+      contactoId = contacto.id;
+    }
+    if (contactoId && reserva?.contacto_id !== contactoId) {
+      const { error } = await db.from('reservas_orbe').update({ contacto_id: contactoId }).eq('id', reserva.id);
+      if (error) throw error;
+    }
+
+    if (contactoId) {
+      if (accion === 'crear' || accion === 'actualizar') {
+        await agregarEtiquetas(db, contactoId, [ETIQUETA_CONFIRMADA]);
+      } else if (accion === 'cancelar') {
+        await quitarEtiquetas(db, contactoId, [...ETIQUETAS_CICLO]);
+        await agregarEtiquetas(db, contactoId, [ETIQUETA_CANCELADA]);
+      }
+      try {
+        await registrarActividad(db, {
+          contacto_id: contactoId,
+          tipo: 'reserva',
+          contenido: resumenReserva(r, accion),
+          autor: 'orbe',
+          externo_id: r.id_evento ? `orbe:${r.id_evento}` : null,
+          datos: {
+            proveedor: 'orbe',
+            evento: accion,
+            id_reserva: r.id_reserva_principal,
+            estado,
+            inicio: r.check_in,
+            fin: r.check_out,
+            habitacion: r.tipo_habitacion || null,
+            adultos: r.adultos,
+            ninos: r.ninos,
+            monto: r.monto_total,
+            moneda: r.moneda,
+            canal_venta: r.tipo_canal_venta || null,
+          },
+        });
+      } catch (e) {
+        // Una actividad repetida (mismo id_evento) no tumba la reserva.
+        if (!(e instanceof Error && e.message.includes('duplicate'))) throw e;
       }
     }
 
-    // 2) Historial inmutable ────────────────────────────────────────
-    await supabase.from('logs_webhook_orbe').insert(reservaColumns(r));
-
-    // 3) Upsert de la reserva (NO toca ghl_appointment_id) ──────────
-    const { data: reserva, error: upsertErr } = await supabase
-      .from('reservas_orbe')
-      .upsert(reservaColumns(r), { onConflict: 'id_reserva_principal' })
-      .select('id_reserva_principal, estado, ghl_appointment_id')
-      .single();
-    if (upsertErr) throw upsertErr;
-
-    const priorAppointmentId: string | null = reserva?.ghl_appointment_id ?? null;
-    const estado = reserva?.estado ?? r.estado;
-
-    // 4) Upsert de contacto en GHL (devuelve id directo, sin wait) ──
-    const contact = await upsertContact({
-      firstName: r.nombre,
-      lastName: r.apellido,
-      email: r.email,
-      phone: r.telefono,
+    // 5) Automatizaciones, después de responder (un correo no demora la respuesta a Orbe) ──
+    const reservaId = reserva.id as string;
+    after(async () => {
+      const ctx = { contactoId, reservaId, datos: { id_reserva: r.id_reserva_principal, estado, accion } };
+      await dispararAutomatizacion(db, 'reservas_orbe', { ...ctx, datos: { ...ctx.datos, detalle: resumenReserva(r, accion) } });
+      if (accion === 'crear') {
+        await dispararAutomatizacion(db, 'reserva_confirmada', { ...ctx, claveUnica: `reserva_confirmada:${r.id_reserva_principal}` });
+      } else if (accion === 'cancelar') {
+        await dispararAutomatizacion(db, 'reserva_cancelada', { ...ctx, claveUnica: `reserva_cancelada:${r.id_reserva_principal}` });
+      }
     });
 
-    // 4b) Disparar inbound webhook de GHL para que corran las
-    //     automatizaciones del equipo (como hacía n8n). No bloquea.
-    await fireInboundWebhook(GHL_INBOUND_HOOKS.contactoReserva, {
-      first_name: r.nombre,
-      last_name: r.apellido,
-      email: r.email,
-      phone: r.telefono,
-      estado: r.estado,
-      id_reserva: r.id_reserva_principal,
-      check_in: r.check_in,
-      check_out: r.check_out,
-      tipo_habitacion: r.tipo_habitacion,
-      adultos: r.adultos,
-      ninos: r.ninos,
-      monto_total: r.monto_total,
-      moneda: r.moneda,
-    });
-
-    // 5) Decisor: Cancelar / Crear / Actualizar / Sin acción ────────
-    const title = `Reserva ${r.id_reserva_principal} - ${r.nombre} ${r.apellido}`.trim();
-    let accion: 'cancelar' | 'crear' | 'actualizar' | 'sin_accion';
-
-    if (estado === 'Cancel' && priorAppointmentId) {
-      accion = 'cancelar';
-      await deleteAppointment(priorAppointmentId);
-      await supabase
-        .from('reservas_orbe')
-        .update({ ghl_appointment_id: null })
-        .eq('id_reserva_principal', r.id_reserva_principal);
-      await addContactTags(contact.id, ['Cancelado ❌']);
-      await fireInboundWebhook(GHL_INBOUND_HOOKS.marcarCancelado, {
-        email: r.email,
-        nombre: r.nombre,
-        apellido: r.apellido,
-        estado: 'Cancelado',
-        id_reserva: r.id_reserva_principal,
-      });
-    } else if (estado === 'Commit' && !priorAppointmentId) {
-      accion = 'crear';
-      const appt = await createAppointment({
-        contactId: contact.id,
-        startTime: r.check_in!,
-        endTime: r.check_out!,
-        title,
-        locationId: contact.locationId,
-      });
-      await saveAppointmentId(supabase, r.id_reserva_principal, appt.id);
-      await addContactTags(contact.id, ['Confirmada ✅']);
-    } else if (estado === 'Commit' && priorAppointmentId) {
-      accion = 'actualizar';
-      // GHL no expone update de cita aquí: borrar la vieja y crear una nueva.
-      await deleteAppointment(priorAppointmentId).catch(() => {});
-      const appt = await createAppointment({
-        contactId: contact.id,
-        startTime: r.check_in!,
-        endTime: r.check_out!,
-        title,
-        locationId: contact.locationId,
-      });
-      await saveAppointmentId(supabase, r.id_reserva_principal, appt.id);
-      await addContactTags(contact.id, ['Confirmada ✅']);
-    } else {
-      accion = 'sin_accion';
-      await supabase.from('logs_workflow_warnings').insert({
-        workflow: WORKFLOW,
-        mensaje: 'Estado/appointment_id no matchea ningún caso del decisor',
-        contexto: {
-          estado,
-          ghl_appointment_id: priorAppointmentId,
-          id_reserva: r.id_reserva_principal,
-        },
-      });
-    }
-
-    return Response.json({
-      ok: true,
-      id_reserva: r.id_reserva_principal,
-      estado,
-      accion,
-      contactId: contact.id,
-    });
+    return Response.json({ ok: true, id_reserva: r.id_reserva_principal, estado, accion, contactoId });
   } catch (err) {
     await logWorkflowError({
       workflow: WORKFLOW,

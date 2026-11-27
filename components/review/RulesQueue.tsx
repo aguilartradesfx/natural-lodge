@@ -1,54 +1,53 @@
 'use client';
 import { useState } from 'react';
-import { Check, Loader2, Pencil, X, AlertTriangle } from 'lucide-react';
+import { AlertTriangle, Check, ListChecks, Loader2, Pencil, X } from 'lucide-react';
 import type { RuleRow } from '@/lib/reviews';
+import type { PromptAgente } from '@/components/bot/tipos';
+import { CLASE_INPUT, ErrorCaja, fechaCorta, mensajeError, Vacio } from '@/components/panel/comun';
+import { ChipEstado, ETIQUETA, M_ETIQUETA, M_TITULO, TARJETA, TITULO_TARJETA } from '@/components/panel/disenio';
 
-export function RulesQueue({ rules, onCambio }: { rules: RuleRow[]; onCambio: () => void }) {
+export function RulesQueue({ rules, prompts, onCambio }: { rules: RuleRow[]; prompts: PromptAgente[]; onCambio: () => void }) {
   const nuevas = rules.filter((r) => r.kind === 'nueva');
   const conflictos = rules.filter((r) => r.kind === 'conflicto');
+  const nombreAgente = (k: string) => prompts.find((p) => p.agent_key === k)?.display_name ?? k;
 
   return (
-    <section className="glass fade-up fade-up-2 p-5">
-      <h2 className="text-[13px] text-[--color-cream] font-medium mb-1">Reglas por revisar</h2>
-      <p className="text-[12px] text-[--color-cream-mute] mb-4">
-        Nada de esto toca al bot todavía. Aprobar una regla la deja lista para el siguiente paso.
-      </p>
+    <section className={`rounded-[19px] border border-[#E9ECE3] bg-white p-[17px] lg:p-6 ${TARJETA}`}>
+      <p className={`${M_ETIQUETA} ${ETIQUETA}`}>Primera aprobación</p>
+      <h2 className={`mt-1 ${M_TITULO} ${TITULO_TARJETA}`}>Reglas por revisar</h2>
+      <p className="mt-1 text-[12.5px] text-[#7C8176]">Nada de esto toca al bot todavía. Aprobar una regla la deja lista para el siguiente paso: ver el texto exacto que entra al prompt.</p>
 
-      {nuevas.length === 0 && conflictos.length === 0 && (
-        <p className="text-[13px] text-[--color-cream-mute] px-1 py-6 text-center">
-          No hay reglas pendientes. Aparecen acá cuando alguien deja un comentario al revisar una
-          conversación.
-        </p>
-      )}
+      {nuevas.length === 0 && conflictos.length === 0 ? (
+        <div className="mt-4">
+          <Vacio icono={<ListChecks className="h-5 w-5" />} texto="No hay reglas pendientes. Aparecen acá cuando alguien deja un comentario al revisar una conversación." />
+        </div>
+      ) : null}
 
-      <ul className="flex flex-col gap-3">
+      <ul className="mt-4 space-y-3">
         {nuevas.map((r) => (
-          <TarjetaRegla key={r.id} regla={r} onCambio={onCambio} />
+          <TarjetaRegla key={r.id} regla={r} agente={nombreAgente(r.agent_key)} onCambio={onCambio} />
         ))}
       </ul>
 
-      {conflictos.length > 0 && (
+      {conflictos.length > 0 ? (
         <>
-          <h3 className="text-[11px] uppercase tracking-[0.16em] text-[--color-cream-mute] mt-7 mb-2 flex items-center gap-2">
-            <AlertTriangle size={13} />
+          <h3 className="mt-7 flex items-center gap-2 text-[13px] font-semibold text-[#8A5300]">
+            <AlertTriangle className="h-4 w-4" aria-hidden />
             El bot desobedeció una regla que ya tenía
           </h3>
-          <p className="text-[12px] text-[--color-cream-mute] mb-3">
-            Estas no se pueden aprobar: el prompt ya las contiene. Agregarlas de nuevo solo lo
-            infla. Lo que hay que revisar es por qué el bot no las siguió.
-          </p>
-          <ul className="flex flex-col gap-3">
+          <p className="mt-1 text-[12.5px] text-[#7C8176]">Estas no se pueden aprobar: el prompt ya las contiene y agregarlas otra vez solo lo infla. Lo que hay que revisar es por qué el bot no las siguió.</p>
+          <ul className="mt-3 space-y-3">
             {conflictos.map((r) => (
-              <TarjetaRegla key={r.id} regla={r} onCambio={onCambio} />
+              <TarjetaRegla key={r.id} regla={r} agente={nombreAgente(r.agent_key)} onCambio={onCambio} />
             ))}
           </ul>
         </>
-      )}
+      ) : null}
     </section>
   );
 }
 
-function TarjetaRegla({ regla, onCambio }: { regla: RuleRow; onCambio: () => void }) {
+function TarjetaRegla({ regla, agente, onCambio }: { regla: RuleRow; agente: string; onCambio: () => void }) {
   const [editando, setEditando] = useState(false);
   const [trigger, setTrigger] = useState(regla.trigger_text);
   const [texto, setTexto] = useState(regla.rule_text);
@@ -66,121 +65,87 @@ function TarjetaRegla({ regla, onCambio }: { regla: RuleRow; onCambio: () => voi
       const res = await fetch(`/api/rules/${regla.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(
-          action === 'aprobar'
-            ? { action, rule_text: texto, trigger_text: trigger }
-            : { action, rejection_reason: motivo },
-        ),
+        body: JSON.stringify(action === 'aprobar' ? { action, rule_text: texto, trigger_text: trigger } : { action, rejection_reason: motivo }),
       });
       const body = await res.json();
       if (!res.ok) throw new Error(body.error || 'No se pudo actualizar la regla');
       onCambio();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Error desconocido');
+      setError(mensajeError(err, 'Error desconocido'));
     } finally {
       setOcupado(false);
     }
   }
 
   return (
-    <li className="glass-inset p-4">
-      <div className="flex flex-wrap items-center gap-2 mb-2.5">
-        <span className="text-[11px] uppercase tracking-[0.1em] text-[--color-cream-mute]">
-          {regla.agent_key}
-        </span>
-        {regla.source_review_id && (
-          <span className="text-[11px] text-[--color-cream-faint]">
-            de la conversación #{regla.source_review_id}
-          </span>
-        )}
-        <span className="ml-auto text-[11px] text-[--color-cream-faint]">
-          {new Date(regla.created_at).toLocaleDateString('es-CR', {
-            timeZone: 'America/Costa_Rica',
-          })}
-        </span>
+    <li className={`rounded-2xl border p-4 ${esConflicto ? 'border-[#F3D9B5] bg-[#FFFBF4]' : 'border-[#E6E7E0]'}`}>
+      <div className="mb-2.5 flex flex-wrap items-center gap-2">
+        <ChipEstado tono="cielo">{agente}</ChipEstado>
+        {regla.source_review_id ? <span className="text-[12px] text-[#A3A79C]">de la conversación #{regla.source_review_id}</span> : null}
+        <span className="ml-auto text-[12px] text-[#A3A79C]">{fechaCorta(regla.created_at)}</span>
       </div>
 
       {editando ? (
-        <div className="flex flex-col gap-2">
-          <input
-            value={trigger}
-            onChange={(e) => setTrigger(e.target.value)}
-            className="w-full glass-inset px-3 py-2 text-[12.5px] text-[--color-cream] outline-none focus:ring-1 focus:ring-[--color-green-ring]"
-          />
-          <textarea
-            value={texto}
-            onChange={(e) => setTexto(e.target.value)}
-            rows={4}
-            className="w-full glass-inset px-3 py-2 text-[12.5px] text-[--color-cream] leading-relaxed outline-none resize-y focus:ring-1 focus:ring-[--color-green-ring]"
-          />
+        <div className="space-y-2">
+          <label className="block">
+            <span className="mb-1 block text-[12px] font-medium text-[#7C8176]">Cuándo aplica</span>
+            <input value={trigger} onChange={(e) => setTrigger(e.target.value)} className={CLASE_INPUT} />
+          </label>
+          <label className="block">
+            <span className="mb-1 block text-[12px] font-medium text-[#7C8176]">Qué debe hacer</span>
+            <textarea value={texto} onChange={(e) => setTexto(e.target.value)} rows={4} className={`${CLASE_INPUT} resize-y leading-relaxed`} />
+          </label>
         </div>
       ) : (
         <>
-          <p className="text-[12.5px] text-[--color-cream-dim] leading-relaxed">
-            <strong className="text-[--color-cream]">Cuándo:</strong> {trigger}
+          <p className="text-[13.5px] leading-relaxed text-[#3D4238]">
+            <b className="font-semibold text-[#141613]">Cuándo:</b> {trigger}
           </p>
-          <p className="text-[12.5px] text-[--color-cream-dim] leading-relaxed mt-1">
-            <strong className="text-[--color-cream]">Qué debe hacer:</strong> {texto}
+          <p className="mt-1 text-[13.5px] leading-relaxed text-[#3D4238]">
+            <b className="font-semibold text-[#141613]">Qué debe hacer:</b> {texto}
           </p>
         </>
       )}
 
-      {regla.rationale && (
-        <p className="text-[12px] text-[--color-cream-faint] italic mt-2">
-          &ldquo;{regla.rationale}&rdquo;
-        </p>
-      )}
+      {regla.rationale ? <p className="mt-2 text-[12.5px] italic text-[#7C8176]">«{regla.rationale}»</p> : null}
 
-      {esConflicto && regla.conflict_excerpt && (
-        <div className="mt-3 px-3 py-2" style={{ boxShadow: 'inset 2px 0 0 rgba(239,68,68,0.5)' }}>
-          <p className="text-[11px] text-[--color-cream-mute] mb-1">Ya está en el prompt:</p>
-          <p className="text-[12px] text-[--color-cream-dim] leading-relaxed whitespace-pre-wrap">
-            {regla.conflict_excerpt}
-          </p>
+      {esConflicto && regla.conflict_excerpt ? (
+        <div className="mt-3 rounded-xl bg-white p-3 shadow-[inset_3px_0_0_#E0A030]">
+          <p className="mb-1 text-[11.5px] font-medium text-[#8A5300]">Ya está en el prompt:</p>
+          <p className="whitespace-pre-wrap text-[12.5px] leading-relaxed text-[#3D4238]">{regla.conflict_excerpt}</p>
         </div>
-      )}
+      ) : null}
 
-      {rechazando && (
-        <input
-          value={motivo}
-          onChange={(e) => setMotivo(e.target.value)}
-          placeholder="¿Por qué la rechazás? (opcional)"
-          className="mt-3 w-full glass-inset px-3 py-2 text-[12px] text-[--color-cream-dim] outline-none focus:ring-1 focus:ring-[--color-green-ring]"
-        />
-      )}
+      {rechazando ? (
+        <input value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="¿Por qué la rechazás? (opcional)" aria-label="Motivo del rechazo" className={`${CLASE_INPUT} mt-3`} />
+      ) : null}
 
-      {error && <p className="mt-2 text-[12px] text-red-300">{error}</p>}
+      {error ? (
+        <div className="mt-3">
+          <ErrorCaja mensaje={error} />
+        </div>
+      ) : null}
 
-      <div className="flex flex-wrap items-center gap-2 mt-3">
-        {!esConflicto && (
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        {!esConflicto ? (
           <>
-            <button
-              onClick={() => accionar('aprobar')}
-              disabled={ocupado}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-full text-[12.5px] font-medium disabled:opacity-60"
-              style={{
-                background: 'linear-gradient(180deg, var(--color-green-glow), var(--color-green))',
-                color: '#0a1c11',
-              }}
-            >
-              {ocupado ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />}
+            <button type="button" onClick={() => accionar('aprobar')} disabled={ocupado} className="inline-flex h-10 items-center gap-2 rounded-full bg-[#141613] px-4 text-[13px] font-medium text-white hover:bg-black disabled:opacity-60 max-lg:min-h-11">
+              {ocupado ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Check className="h-4 w-4" aria-hidden />}
               {editando ? 'Guardar y aprobar' : 'Aprobar'}
             </button>
-            <button
-              onClick={() => setEditando((v) => !v)}
-              className="glass-pill inline-flex items-center gap-2 px-4 py-2 rounded-full text-[12.5px] text-[--color-cream-dim] hover:text-[--color-cream] transition"
-            >
-              <Pencil size={13} />
+            <button type="button" onClick={() => setEditando((v) => !v)} className="inline-flex h-10 items-center gap-2 rounded-full bg-white px-4 text-[13px] font-medium text-[#141613] ring-1 ring-inset ring-black/[0.08] hover:bg-[#F6F7F2] max-lg:min-h-11">
+              <Pencil className="h-4 w-4" aria-hidden />
               {editando ? 'Cancelar edición' : 'Editar'}
             </button>
           </>
-        )}
+        ) : null}
         <button
+          type="button"
           onClick={() => (rechazando ? accionar('rechazar') : setRechazando(true))}
           disabled={ocupado}
-          className="glass-pill inline-flex items-center gap-2 px-4 py-2 rounded-full text-[12.5px] text-[--color-cream-dim] hover:text-red-300 transition disabled:opacity-60"
+          className="inline-flex h-10 items-center gap-2 rounded-full bg-white px-4 text-[13px] font-medium text-[#C2410C] ring-1 ring-inset ring-[#C2410C]/25 hover:bg-[#FDF3EE] disabled:opacity-60 max-lg:min-h-11"
         >
-          <X size={13} />
+          <X className="h-4 w-4" aria-hidden />
           {rechazando ? 'Confirmar rechazo' : 'Rechazar'}
         </button>
       </div>

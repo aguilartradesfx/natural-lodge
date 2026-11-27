@@ -1,3 +1,5 @@
+// RUTA INERTE: el chatbot de GHL quedó retirado (ver el comentario sobre POST, más abajo).
+// El asistente vive ahora en lib/bot/atender.ts y contesta por Zernio.
 import { after } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { anthropic, ANTHROPIC_MODEL, NO_THINKING } from '@/lib/anthropic';
@@ -25,6 +27,8 @@ import {
 } from '@/lib/chatbot-message';
 import { describeImage } from '@/lib/vision';
 import { transcribeAudio } from '@/lib/transcribe';
+import { identificarAdjunto } from '@/lib/attachment-kind';
+import { resolverMedia } from '@/lib/media';
 import { findActiveReservation } from '@/lib/reservas';
 import { getEventAgent } from '@/lib/event-agent';
 import { getHistory, appendTurns, sessionKey } from '@/lib/chat-memory';
@@ -97,7 +101,38 @@ function pick(body: Body, ...keys: string[]): string {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-export async function POST(req: Request) {
+// ════════════════════════════════════════════════════════════════
+// RUTA INERTE (11 de noviembre de 2026).
+//
+// Este era el chatbot de GoHighLevel: GHL llamaba acá con un webhook y la respuesta
+// salía por la API de GHL. GHL ya no existe en la plataforma, así que nadie llama a
+// esta ruta y, si alguien lo hiciera, contesta 410 sin hacer nada (no lee GHL, no
+// llama a Claude, no envía).
+//
+// El bot ahora vive en lib/bot/ y atiende los mensajes de Zernio:
+//   lib/zernio/mensajes.ts → atenderConBot() en lib/bot/atender.ts.
+// De acá se reutilizan, sin cambios: lib/media.ts, lib/attachment-kind.ts y
+// lib/chatbot-message.ts (adjuntos de Instagram/Facebook sin extensión), lib/agent-router.ts,
+// lib/prompt-sanitizer.ts, lib/vision.ts y lib/transcribe.ts.
+//
+// El código de abajo queda como referencia de cómo funcionaba (y con los cambios sin
+// commit del manejo de adjuntos); `procesarWebhookGhl` ya no está exportado.
+// ════════════════════════════════════════════════════════════════
+
+export async function POST() {
+  return Response.json(
+    {
+      error: 'Ruta retirada',
+      mensaje:
+        'El chatbot de GoHighLevel ya no está en uso. El asistente atiende los mensajes de WhatsApp, Instagram y Messenger por Zernio (lib/bot/atender.ts).',
+    },
+    { status: 410 },
+  );
+}
+
+/** El handler original del webhook de GHL. Sin exportar: ya no responde a nada. */
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+async function procesarWebhookGhl(req: Request) {
   // ── 0) Seguridad opcional: secreto compartido (mismo patrón que Orbe) ──
   // Sin esto la ruta está abierta: cualquiera con la URL dispara respuestas y
   // consume tokens. Es opcional para no romper el webhook ya configurado en
@@ -354,16 +389,17 @@ async function atenderConversacion(
   }
 
   // Resolver multimedia → texto.
-  const message = await resolveMedia(processed);
-  if (message === null) {
-    await deliver(ctx, {
-      ...base,
-      mensaje:
-        'Por el momento no puedo procesar audios. Si querés contarme con palabras de qué se trata, con gusto te ayudo.',
-      agente: 'sistema',
-    });
+  const media = await resolverMedia(processed, {
+    describeImage,
+    transcribeAudio,
+    identificar: identificarAdjunto,
+    onError: (node, error) => logWorkflowError({ workflow: WORKFLOW, node, error }),
+  });
+  if ('respuesta' in media) {
+    await deliver(ctx, { ...base, mensaje: media.respuesta, agente: 'sistema' });
     return;
   }
+  const message = media.texto;
 
   // Reserva activa + ruteo determinístico. El agente de evento se lee del
   // panel: nombre, palabras y encendido son editables sin tocar código.
@@ -499,27 +535,6 @@ async function yaAtendido(clave: string, contactId: string): Promise<boolean> {
     error: new Error(error.message),
   });
   return false;
-}
-
-/** Convierte imagen/audio a texto. Devuelve null si el audio no se pudo transcribir. */
-async function resolveMedia(p: ProcessedMessage): Promise<string | null> {
-  if (p.messageType === 'image' && p.attachmentUrl) {
-    const desc = await describeImage(p.attachmentUrl).catch(() => 'No se pudo procesar la imagen');
-    const caption = p.message || '';
-    return caption
-      ? `[El usuario envió una imagen. Descripción]: ${desc}\n\nMensaje del usuario: ${caption}`
-      : `[El usuario envió una imagen. Descripción]: ${desc}\n\n(El usuario no escribió texto adicional)`;
-  }
-  if (p.messageType === 'audio' && p.attachmentUrl) {
-    try {
-      const trans = await transcribeAudio(p.attachmentUrl);
-      return `[El usuario envió un audio. Transcripción]: ${trans}`;
-    } catch (err) {
-      await logWorkflowError({ workflow: WORKFLOW, node: 'transcribe', error: err });
-      return null;
-    }
-  }
-  return p.message || '';
 }
 
 /** Corre el agente Claude con memoria y devuelve la respuesta sanitizada. */
