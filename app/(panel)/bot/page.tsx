@@ -4,9 +4,11 @@ import { leerAjuste } from '@/lib/ajustes';
 import { listVersions, type PromptVersion } from '@/lib/prompt-versions';
 import { RULE_AGENT_KEYS } from '@/lib/review-constants';
 import { calcularEstadisticas, type FilaEstadistica } from '@/lib/bot/estadisticas';
-import { cuentasZernio } from '@/lib/zernio/cliente';
+import { cuentasDe, cuentasZernio } from '@/lib/zernio/cliente';
+import { listarPlantillasWhatsApp } from '@/lib/zernio/enviar';
+import { PLANTILLA_AVISO_EQUIPO } from '@/lib/bot/avisos';
 import { PanelBot, type Conexiones, type EstadoBot } from '@/components/bot/PanelBot';
-import type { PromptAgente } from '@/components/bot/tipos';
+import type { MiembroAviso, PromptAgente } from '@/components/bot/tipos';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Agentes · Asistente IA' };
@@ -27,6 +29,21 @@ async function conexiones(): Promise<Conexiones> {
 }
 
 /** Desde cuándo se leen los registros (un día de más por la zona horaria). */
+/** Estado en Meta de la plantilla del aviso al equipo; null si no existe o Zernio no contesta. */
+async function estadoPlantillaAviso(): Promise<string | null> {
+  try {
+    const leer = async () => {
+      const cuenta = (await cuentasDe('whatsapp'))[0]?.id;
+      if (!cuenta) return null;
+      const { plantillas } = await listarPlantillasWhatsApp(cuenta);
+      return plantillas.find((p) => p.nombre === PLANTILLA_AVISO_EQUIPO.nombre && p.idioma === PLANTILLA_AVISO_EQUIPO.idioma)?.estado ?? null;
+    };
+    return await Promise.race([leer(), new Promise<never>((_, no) => setTimeout(() => no(new Error('tiempo')), 4000))]);
+  } catch {
+    return null;
+  }
+}
+
 function desdeHace(dias: number): string {
   return new Date(Date.now() - dias * 86_400_000).toISOString();
 }
@@ -35,7 +52,7 @@ export default async function PaginaBot() {
   const { db } = await requirePanel();
   const desde = desdeHace(8);
 
-  const [estado, canales, config, avisos, prompts, logs, cuentas] = await Promise.all([
+  const [estado, canales, config, avisos, prompts, logs, cuentas, equipo, plantilla] = await Promise.all([
     db.from('nlcn_bot_state').select('is_enabled, updated_at, updated_by').eq('id', 1).maybeSingle(),
     leerAjuste(db, 'bot_canales'),
     leerAjuste(db, 'bot_config'),
@@ -48,6 +65,8 @@ export default async function PaginaBot() {
       .order('created_at', { ascending: false })
       .limit(5000),
     conexiones(),
+    db.from('equipo').select('id, nombre, telefono, email').eq('activo', true).order('nombre'),
+    estadoPlantillaAviso(),
   ]);
 
   const versiones: Record<string, PromptVersion[]> = {};
@@ -70,7 +89,7 @@ export default async function PaginaBot() {
       estadisticas={calcularEstadisticas((logs.data ?? []) as FilaEstadistica[], new Date(desdeHace(0)))}
       conexiones={cuentas}
       configInicial={config}
-      correosAviso={avisos.correos}
+      avisosEquipo={{ equipo: (equipo.data ?? []) as MiembroAviso[], avisos: { correos: avisos.correos ?? [], whatsapp: avisos.whatsapp ?? [] }, plantilla }}
     />
   );
 }

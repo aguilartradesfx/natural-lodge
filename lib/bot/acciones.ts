@@ -6,9 +6,13 @@ import { enviarCorreo } from '@/lib/correo';
 import { notificar, registrarActividad } from '@/lib/crm/contactos';
 import { dispararAutomatizacion } from '@/lib/automatizaciones/motor';
 import { logWorkflowError } from '@/lib/error-log';
+import { cuentasDe, zernio, type Obj } from '@/lib/zernio/cliente';
+import { cuerpoPlantilla, llaveIdempotencia } from '@/lib/zernio/envio-logica';
+import { listarPlantillasWhatsApp } from '@/lib/zernio/enviar';
 import { MOTIVO_TRASPASO, type IntencionConsulta, type IntencionTraspaso } from './herramientas';
 import { NOMBRE_CANAL_BOT, type CanalBot } from './contexto';
 import { tareaDelBotAbierta } from './datos';
+import { PLANTILLA_AVISO_EQUIPO, parametrosAvisoEquipo, telefonosParaAvisar } from './avisos';
 
 // Lo que pasa cuando el bot le pasa una conversación al equipo, o registra una consulta.
 // Solo corre DESPUÉS de que la respuesta al huésped salió (el probador nunca llega acá).
@@ -25,12 +29,51 @@ export interface ResultadoTraspaso {
   tareaId: string | null;
   automatizacion: string;
   repetido?: boolean;
+  /** Teléfonos del equipo a los que les salió el WhatsApp de aviso. */
+  avisados?: string[];
+}
+
+/** URL pública del panel, para los enlaces que salen por WhatsApp. */
+function urlPanel(ruta: string): string {
+  const base =
+    process.env.NEXT_PUBLIC_SITE_URL ||
+    process.env.PANEL_URL_PUBLICA ||
+    (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : 'https://natural-lodge.vercel.app');
+  return `${base.replace(/\/+$/, '')}${ruta}`;
 }
 
 /**
- * Pausa al bot con esta persona, avisa en la campana del panel (con enlace a la bandeja),
- * deja una tarea "Contestar a …" y lo anota en el historial. El correo o WhatsApp al
- * equipo es la automatización `aviso_escalamiento` (paquete 6, apagada de fábrica).
+ * WhatsApp al equipo con la plantilla aviso_equipo_asistente, desde la primera línea del
+ * lodge. Sin plantilla aprobada no se intenta (Meta lo rechazaría): queda el motivo.
+ */
+async function avisarPorWhatsApp(telefonos: string[], parametros: string[]): Promise<{ avisados: string[]; omitido: string | null }> {
+  if (!telefonos.length) return { avisados: [], omitido: 'sin_numeros' };
+  const cuenta = (await cuentasDe('whatsapp'))[0]?.id;
+  if (!cuenta) return { avisados: [], omitido: 'sin_whatsapp' };
+  const { plantillas } = await listarPlantillasWhatsApp(cuenta);
+  const p = plantillas.find((x) => x.nombre === PLANTILLA_AVISO_EQUIPO.nombre && x.idioma === PLANTILLA_AVISO_EQUIPO.idioma);
+  if (!p) return { avisados: [], omitido: 'sin_plantilla' };
+  if (p.estado !== 'APPROVED') return { avisados: [], omitido: `plantilla_${p.estado.toLowerCase()}` };
+  const avisados: string[] = [];
+  for (const telefono of telefonos) {
+    try {
+      await zernio<Obj>('/inbox/conversations', {
+        method: 'POST',
+        headers: { 'Idempotency-Key': llaveIdempotencia(['aviso_equipo', cuenta, telefono, ...parametros]) },
+        body: JSON.stringify(cuerpoPlantilla({ cuentaId: cuenta, telefono, nombre: p.nombre, idioma: p.idioma, parametros })),
+      });
+      avisados.push(telefono);
+    } catch (e) {
+      await logWorkflowError({ workflow: WORKFLOW, node: 'aviso_whatsapp', error: e, context: { telefono } });
+    }
+  }
+  return { avisados, omitido: null };
+}
+
+/**
+ * Pausa al bot con esta persona (si corresponde), avisa en la campana del panel (con enlace a
+ * la bandeja), le manda un WhatsApp a quien esté en /bot → Ajustes → Avisos al equipo, deja
+ * una tarea "Contestar a …" y lo anota en el historial. Correo, si está encendido.
  */
 export async function aplicarTraspaso(
   db: SupabaseClient,
@@ -65,6 +108,26 @@ export async function aplicarTraspaso(
     contacto_id: c.id,
   });
 
+  // WhatsApp al equipo. Una vez por tema: con la tarea del bot todavía abierta, el equipo ya
+  // está avisado de esta persona y no se le vuelve a escribir.
+  let avisados: string[] = [];
+  let avisoOmitido: string | null = tareaAbierta ? 'ya_avisado' : null;
+  if (!tareaAbierta) {
+    try {
+      const avisos = await leerAjuste(db, 'avisos_equipo');
+      const telefonos = telefonosParaAvisar(avisos.whatsapp ?? [], c.telefono);
+      const r = await avisarPorWhatsApp(
+        telefonos,
+        parametrosAvisoEquipo({ nombre, telefono: c.telefono, canal, motivo, resumen, urgente: t.urgente, enlace: urlPanel(`/bandeja/${c.id}`) }),
+      );
+      avisados = r.avisados;
+      avisoOmitido = r.omitido;
+    } catch (e) {
+      avisoOmitido = 'error';
+      await logWorkflowError({ workflow: WORKFLOW, node: 'aviso_whatsapp', error: e, context: { contactoId: c.id } });
+    }
+  }
+
   let tareaId: string | null = null;
   if (o.config.crear_tarea) {
     try {
@@ -96,7 +159,18 @@ export async function aplicarTraspaso(
       contacto_id: c.id,
       tipo: 'sistema',
       contenido: `El asistente pasó la conversación al equipo (${motivo.toLowerCase()}): ${resumen}`,
-      datos: { asistente: { accion: 'traspaso', via: t.via, motivo: t.motivo, urgente: t.urgente, pausado_hasta: pausadoHasta, tarea_id: tareaId } },
+      datos: {
+        asistente: {
+          accion: 'traspaso',
+          via: t.via,
+          motivo: t.motivo,
+          urgente: t.urgente,
+          pausado_hasta: pausadoHasta,
+          tarea_id: tareaId,
+          avisados_whatsapp: avisados,
+          ...(avisoOmitido ? { aviso_omitido: avisoOmitido } : {}),
+        },
+      },
       autor: 'bot',
     });
   } catch (e) {
@@ -142,7 +216,7 @@ export async function aplicarTraspaso(
     await logWorkflowError({ workflow: WORKFLOW, node: 'aviso_escalamiento', error: e, context: { contactoId: c.id } });
   }
 
-  return { pausadoHasta, tareaId, automatizacion };
+  return { pausadoHasta, tareaId, automatizacion, avisados };
 }
 
 const escapar = (t: string) => t.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch] ?? ch);

@@ -76,6 +76,11 @@ export interface AjustesBotConfig {
   silencio_tras_equipo_horas: number;
   /** Al pasar al equipo, mandar además un correo a avisos_equipo.correos (apagado de fábrica). */
   avisos_por_correo: boolean;
+  /**
+   * Teléfonos del equipo a los que el bot SÍ les contesta, como a un huésped, para probarlo
+   * desde el propio WhatsApp. Los demás números del equipo no reciben respuesta del bot.
+   */
+  telefonos_prueba: string[];
 }
 
 export const AJUSTES_POR_DEFECTO: Ajustes = {
@@ -90,7 +95,7 @@ export const AJUSTES_POR_DEFECTO: Ajustes = {
   avisos_equipo: { correos: [], whatsapp: [] },
   correo_saliente: { cuenta_id: null, remitente_nombre: 'Natural Lodge Caño Negro', responder_a: null },
   revision_diaria: { ultima_at: null, resumen: {}, errores: [] },
-  bot_config: { espera_segundos: 25, pausa_horas_traspaso: 12, crear_tarea: true, registrar_consultas: true, avisos_por_correo: false, silencio_tras_equipo_horas: 12 },
+  bot_config: { espera_segundos: 25, pausa_horas_traspaso: 12, crear_tarea: true, registrar_consultas: true, avisos_por_correo: false, silencio_tras_equipo_horas: 12, telefonos_prueba: [] },
 };
 
 /** Lee un ajuste con sus valores por defecto. Nunca lanza: si falla, el defecto. */

@@ -21,3 +21,19 @@ export const ROL_AGENTE: Record<string, string> = {
   ventas: 'Prospectos y consultas',
   bigday: 'Evento',
 };
+
+/** Una persona activa del equipo, para elegir a quién avisar y desde qué número probar. */
+export interface MiembroAviso {
+  id: string;
+  nombre: string;
+  telefono: string | null;
+  email: string | null;
+}
+
+/** Avisos al equipo en /bot → Ajustes. */
+export interface DatosAvisosEquipo {
+  equipo: MiembroAviso[];
+  avisos: { correos: string[]; whatsapp: string[] };
+  /** Estado en Meta de la plantilla aviso_equipo_asistente (APPROVED, PENDING…); null si no existe o no se pudo leer. */
+  plantilla: string | null;
+}

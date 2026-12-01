@@ -99,7 +99,7 @@ function fakes(o: {
     dormir,
     botEncendido: async () => o.encendido ?? true,
     canales: async () => ({ whatsapp: true, instagram: false, messenger: false, ...(o.canales ?? {}) }),
-    config: async () => ({ espera_segundos: 25, pausa_horas_traspaso: 12, crear_tarea: true, registrar_consultas: true, avisos_por_correo: false, silencio_tras_equipo_horas: 12 }),
+    config: async () => ({ espera_segundos: 25, pausa_horas_traspaso: 12, crear_tarea: true, registrar_consultas: true, avisos_por_correo: false, silencio_tras_equipo_horas: 12, telefonos_prueba: [] }),
     contacto: async () => leerContacto(),
     mensajes: async () => leerMensajes(),
     respuestasRecientes: async () => 0,

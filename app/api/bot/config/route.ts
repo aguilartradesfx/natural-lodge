@@ -1,5 +1,5 @@
 import { requireApi, cuerpoJson, errorJson } from '@/lib/crm/panel';
-import { ErrorCrm } from '@/lib/crm/contactos';
+import { ErrorCrm, normalizarTelefono } from '@/lib/crm/contactos';
 import { guardarAjuste, type AjustesBotConfig } from '@/lib/ajustes';
 
 export const dynamic = 'force-dynamic';
@@ -28,6 +28,12 @@ export async function PATCH(req: Request) {
       const n = Number(b.silencio_tras_equipo_horas);
       if (!Number.isInteger(n) || n < 0 || n > 168) throw new ErrorCrm('datos', 'Las horas tienen que ser entre 0 y 168 (0 = apagado).');
       cambios.silencio_tras_equipo_horas = n;
+    }
+    if (b.telefonos_prueba !== undefined) {
+      if (!Array.isArray(b.telefonos_prueba) || b.telefonos_prueba.length > 20) throw new ErrorCrm('datos', 'Lista de teléfonos de prueba inválida.');
+      const numeros = b.telefonos_prueba.map((t) => normalizarTelefono(String(t ?? '')));
+      if (numeros.some((n) => !n)) throw new ErrorCrm('datos', 'Hay un teléfono de prueba que no es válido.');
+      cambios.telefonos_prueba = [...new Set(numeros as string[])];
     }
     for (const k of BOOLEANOS) {
       if (b[k] === undefined) continue;

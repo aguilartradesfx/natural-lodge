@@ -18,6 +18,7 @@ import { resolveTranscribeConfig, transcribeAudio } from '@/lib/transcribe';
 import { pausarAsistente } from '@/lib/bandeja/acciones';
 import { BUCKET_ADJUNTOS, guardarAdjunto, type AdjuntoGuardado } from './adjuntos';
 import { ENVIADO_POR_APP_AUTOMATICA, esTextoDeAusencia, respuestaAutomaticaDeLaApp } from './respuestas-automaticas';
+import { numerosDelEquipo } from '@/lib/bot/avisos';
 import {
   autorDeSaliente,
   coincidenciasExactas,
@@ -218,19 +219,19 @@ async function guardarMensajeChat(db: SupabaseClient, evento: Obj, opts: Opcione
   return 'procesado';
 }
 
-/** Teléfonos del equipo (tabla equipo y avisos por WhatsApp): sus mensajes no son de clientes. */
+/**
+ * Teléfonos del equipo (tabla equipo y avisos por WhatsApp): sus mensajes no son de clientes y
+ * el bot no les contesta. Salvo los marcados "para probar" en /bot → Ajustes.
+ */
 async function esDelEquipo(db: SupabaseClient, telefono: string | null): Promise<boolean> {
   if (!telefono) return false;
-  const [{ data }, avisos] = await Promise.all([
+  const [{ data }, avisos, config] = await Promise.all([
     db.from('equipo').select('telefono').not('telefono', 'is', null),
     leerAjuste(db, 'avisos_equipo'),
+    leerAjuste(db, 'bot_config'),
   ]);
-  const numeros = new Set(
-    [...((data ?? []) as { telefono: string | null }[]).map((e) => e.telefono), ...(avisos.whatsapp ?? [])]
-      .map((t) => normalizarTelefono(t))
-      .filter(Boolean),
-  );
-  return numeros.has(telefono);
+  const equipo = ((data ?? []) as { telefono: string | null }[]).map((e) => e.telefono);
+  return numerosDelEquipo(equipo, avisos.whatsapp ?? [], config.telefonos_prueba ?? []).has(normalizarTelefono(telefono) ?? telefono);
 }
 
 async function mismoMensaje(

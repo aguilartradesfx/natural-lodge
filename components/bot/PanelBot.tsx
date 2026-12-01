@@ -29,7 +29,7 @@ import { Interruptor } from './Interruptor';
 import { EditorAgentes } from './EditorAgentes';
 import { AsistentePrompts } from './AsistentePrompts';
 import { AjustesBot } from './AjustesBot';
-import type { PromptAgente } from './tipos';
+import type { DatosAvisosEquipo, PromptAgente } from './tipos';
 
 type Canal = keyof AjustesBotCanales;
 
@@ -56,10 +56,10 @@ export function PanelBot({
   estadisticas,
   conexiones,
   configInicial,
-  correosAviso,
+  avisosEquipo,
 }: {
   configInicial: AjustesBotConfig;
-  correosAviso: string[];
+  avisosEquipo: DatosAvisosEquipo;
   estadoInicial: EstadoBot;
   canalesIniciales: AjustesBotCanales;
   prompts: PromptAgente[];
@@ -259,7 +259,7 @@ export function PanelBot({
         abierta={verAjustes}
         onCerrar={() => setVerAjustes(false)}
         inicial={config}
-        correosAviso={correosAviso}
+        avisosEquipo={avisosEquipo}
         onGuardado={(c) => {
           setConfig(c);
           setVerAjustes(false);

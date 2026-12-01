@@ -42,7 +42,8 @@ export const HERRAMIENTAS: Anthropic.Tool[] = [
       'Avisa al equipo del lodge (Departamento de Ventas y Reservaciones) para que una persona continúe la conversación. ' +
       'Usala SIEMPRE que tu respuesta diga que trasladás, pasás o derivás la consulta al equipo o al departamento, que alguien lo va a contactar, ' +
       'o cuando la persona pide hablar con alguien, es una agencia u operador, tiene un problema urgente (llegó y está cerrado, un pago, una queja) ' +
-      'o pregunta algo que no sabés. Después de usarla, el bot deja de contestarle a esta persona por unas horas: el equipo sigue.',
+      'o pregunta algo que no sabés. Si cerrás tu respuesta con una pregunta, seguís conversando con la persona hasta que alguien del equipo le escriba; ' +
+      'si no, dejás de contestarle por unas horas y sigue el equipo. Llamala una sola vez por tema: si ya pasaste esta consulta, no la vuelvas a pasar ni repitas que lo van a contactar.',
     input_schema: {
       type: 'object',
       properties: {
@@ -178,14 +179,17 @@ export function prometeTraspaso(texto: string): boolean {
 }
 
 /**
- * ¿El traspaso deja al bot callado con esta persona? Sí cuando la conversación pasa de
- * verdad a una persona: pidió hablar con alguien, el agente usó la herramienta (sabe que
- * después se calla) o el marcador viejo. Si solo lo detectó la red de seguridad y la
- * respuesta termina con una pregunta ("Lo reviso con el Departamento. ¿Buscan solo
- * hospedaje?"), el bot sigue juntando datos: se avisa al equipo pero no se pausa.
+ * ¿El traspaso deja al bot callado con esta persona? Sí si pidió hablar con alguien, o si la
+ * respuesta cerró con "el equipo le contacta". Si termina con una pregunta ("Lo reviso con el
+ * Departamento. ¿Para qué fechas?"), el bot sigue juntando datos: se avisa al equipo pero no
+ * se pausa.
  */
 export function debePausar(t: Pick<IntencionTraspaso, 'via'>, respuesta: string): boolean {
-  if (t.via !== 'promesa') return true;
+  // Pidió hablar con una persona: el bot se aparta.
+  if (t.via === 'escalamiento') return true;
+  // Si cerró preguntando algo, la persona va a contestar: el bot sigue la conversación hasta
+  // que alguien del equipo escriba (rafaga.ts, equipoAtiende). Antes se pausaba igual y la
+  // respuesta quedaba sin contestar (Thomas, 30 nov).
   return !/\?\s*$/.test((respuesta || '').trim());
 }
 

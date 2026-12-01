@@ -331,12 +331,20 @@ describe('prometeTraspaso', () => {
 });
 
 describe('debePausar y nota de idioma', () => {
-  it('pausa en escalamiento y herramienta; con la red de seguridad solo si no siguió preguntando', async () => {
+  it('pausa si cerró con "el equipo le contacta"; si siguió preguntando, sigue conversando', async () => {
     const { debePausar } = await import('./herramientas');
     expect(debePausar({ via: 'escalamiento' }, 'En breve le contactan.')).toBe(true);
-    expect(debePausar({ via: 'herramienta' }, '¿Algo más?')).toBe(true);
+    expect(debePausar({ via: 'escalamiento' }, '¿Me deja su nombre?')).toBe(true);
+    expect(debePausar({ via: 'herramienta' }, 'Traslado su consulta al Departamento de Reservaciones y Ventas.')).toBe(true);
     expect(debePausar({ via: 'promesa' }, 'Traslado su consulta al Departamento.')).toBe(true);
     expect(debePausar({ via: 'promesa' }, 'Lo reviso con el Departamento. ¿Buscan solo hospedaje?')).toBe(false);
+    // Thomas (30 nov): el bot pasó la consulta, le preguntó fechas y se pausó. Contestó y nadie le respondió.
+    expect(
+      debePausar(
+        { via: 'herramienta' },
+        'Esa información prefiero confirmársela con nuestro Departamento de Ventas. Mientras tanto, ¿me cuenta para qué fechas y cuántas personas estaría viendo su estadía?',
+      ),
+    ).toBe(false);
   });
   it('la nota de idioma va pegada al último mensaje solo en inglés', async () => {
     const { conNotaDeIdioma } = await import('./historial');
