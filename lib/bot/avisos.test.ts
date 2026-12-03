@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { PLANTILLA_AVISO_EQUIPO, limpiarParametro, parametrosAvisoEquipo, telefonosParaAvisar, numerosDelEquipo } from './avisos';
+import { ErrorCrm } from '@/lib/crm/contactos';
+import { PLANTILLA_AVISO_EQUIPO, limpiarParametro, parametrosAvisoEquipo, telefonosParaAvisar, numerosDelEquipo, destinatariosAviso, validarNumerosAviso } from './avisos';
 
 describe('aviso al equipo por WhatsApp (plantilla aviso_equipo_asistente)', () => {
   it('cuatro valores: quién, canal, motivo y enlace a la bandeja', () => {
@@ -45,5 +46,62 @@ describe('números del equipo (el bot no les contesta)', () => {
     expect(n.has('+50688701179')).toBe(true);
     // Kenneth marcó su número para probar el bot: le contesta como a cualquier huésped.
     expect(n.has('+50688271970')).toBe(false);
+  });
+});
+
+describe('quién recibe el aviso (Usuarios + números agregados en Avisos)', () => {
+  const persona = (nombre: string, telefono: string | null, email: string | null, recibe_avisos: boolean, activo = true) => ({ nombre, telefono, email, recibe_avisos, activo });
+
+  it('las personas de Usuarios con "Recibe los avisos" y los números agregados encendidos', () => {
+    const d = destinatariosAviso(
+      [
+        persona('Lorena', '+50670333882', 'reservaciones@canonegrolodge.com', true),
+        persona('Marina', '+506 8870 1179', 'MarinaZ@canonegrolodge.com', true),
+        persona('Kenneth', '+50688271970', 'xdigitalcr@gmail.com', false),
+        persona('Juan', '+50683526555', 'op@canonegrolodge.com', true, false),
+        persona('Jessica', null, 'recepcioncanonegro@gmail.com', true),
+      ],
+      [
+        { id: 'r1', nombre: 'Recepción', telefono: '+50624641000', activo: true },
+        { id: 'r2', nombre: 'Celular de guardia', telefono: '+50688889999', activo: false },
+      ],
+    );
+    expect(d.telefonos).toEqual(['+50670333882', '+50688701179', '+50624641000']);
+    // Jessica no tiene teléfono: le llega solo por correo (si el correo está encendido).
+    expect(d.correos).toEqual(['reservaciones@canonegrolodge.com', 'marinaz@canonegrolodge.com', 'recepcioncanonegro@gmail.com']);
+  });
+
+  it('un número que está en Usuarios y también agregado no recibe dos avisos', () => {
+    const d = destinatariosAviso([persona('Lorena', '+50670333882', null, true)], [{ id: 'x', nombre: 'Lorena cel', telefono: '70333882', activo: true }]);
+    expect(d.telefonos).toEqual(['+50670333882']);
+  });
+
+  it('valida los números agregados: nombre, teléfono con o sin +506, sin repetir', () => {
+    const n = validarNumerosAviso([
+      { id: 'a', nombre: '  Recepción  ', telefono: '2464 1000', activo: true },
+      { id: 'b', nombre: 'Guardia', telefono: '+1 (469) 763-4786' },
+    ]);
+    expect(n).toEqual([
+      { id: 'a', nombre: 'Recepción', telefono: '+50624641000', activo: true },
+      { id: 'b', nombre: 'Guardia', telefono: '+14697634786', activo: true },
+    ]);
+  });
+
+  it('rechaza listas o números inválidos con un mensaje claro', () => {
+    expect(() => validarNumerosAviso('x')).toThrow(ErrorCrm);
+    expect(() => validarNumerosAviso([{ id: 'a', nombre: '', telefono: '88889999' }])).toThrow(/nombre/i);
+    expect(() => validarNumerosAviso([{ id: 'a', nombre: 'Recepción', telefono: '123' }])).toThrow(/Recepción/);
+    expect(() =>
+      validarNumerosAviso([
+        { id: 'a', nombre: 'Uno', telefono: '88889999' },
+        { id: 'b', nombre: 'Dos', telefono: '+506 8888 9999' },
+      ]),
+    ).toThrow(/repetido/i);
+    expect(() => validarNumerosAviso(Array.from({ length: 21 }, (_, i) => ({ id: String(i), nombre: `N${i}`, telefono: `8888${String(i).padStart(4, '0')}` })))).toThrow(/20/);
+  });
+
+  it('a un número agregado sin id le asigna uno', () => {
+    const [n] = validarNumerosAviso([{ nombre: 'Recepción', telefono: '24641000' }]);
+    expect(n.id).toMatch(/^[\w-]{6,}$/);
   });
 });

@@ -231,7 +231,9 @@ async function esDelEquipo(db: SupabaseClient, telefono: string | null): Promise
     leerAjuste(db, 'bot_config'),
   ]);
   const equipo = ((data ?? []) as { telefono: string | null }[]).map((e) => e.telefono);
-  return numerosDelEquipo(equipo, avisos.whatsapp ?? [], config.telefonos_prueba ?? []).has(normalizarTelefono(telefono) ?? telefono);
+  // Los números sueltos de Sistema → Avisos (Recepción…) también son internos, aunque estén apagados.
+  const numeros = (avisos.numeros ?? []).map((n) => n.telefono);
+  return numerosDelEquipo(equipo, numeros, config.telefonos_prueba ?? []).has(normalizarTelefono(telefono) ?? telefono);
 }
 
 async function mismoMensaje(

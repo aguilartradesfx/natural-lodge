@@ -3,10 +3,11 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Eye, EyeOff, Loader2 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import { claveCorregida } from '@/lib/auth/clave';
 
 /** Mensajes de Supabase Auth en palabras del equipo. */
 function mensajeLogin(m: string): string {
-  if (/invalid login credentials/i.test(m)) return 'El correo o la contraseña no coinciden.';
+  if (/invalid login credentials/i.test(m)) return 'El correo o la contraseña no coinciden. Ojo con las mayúsculas: la contraseña va tal cual te la pasaron.';
   if (/email not confirmed/i.test(m)) return 'Ese correo todavía no está confirmado. Pedile a quien administra el panel que te reenvíe la invitación.';
   if (/rate limit|too many/i.test(m)) return 'Demasiados intentos seguidos. Esperá un minuto y probá de nuevo.';
   if (/fetch|network/i.test(m)) return 'Sin conexión. Revisá el internet y probá de nuevo.';
@@ -26,7 +27,11 @@ export default function LoginPage() {
     setLoading(true);
     setError(null);
     const supabase = createClient();
-    const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+    const correo = email.trim();
+    let { error } = await supabase.auth.signInWithPassword({ email: correo, password });
+    // Un espacio pegado al copiarla o un guion largo del autocorrector: se reintenta una vez corregida.
+    const corregida = error && /invalid login credentials/i.test(error.message) ? claveCorregida(password) : null;
+    if (corregida) ({ error } = await supabase.auth.signInWithPassword({ email: correo, password: corregida }));
     if (error) {
       setError(mensajeLogin(error.message));
       setLoading(false);
@@ -66,6 +71,9 @@ export default function LoginPage() {
               onChange={(e) => setEmail(e.target.value)}
               required
               autoComplete="email"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
               inputMode="email"
               placeholder="nombre@canonegrolodge.com"
               className="min-h-12 w-full rounded-xl border border-[#E6E7E0] bg-white px-3.5 text-base text-[#141613] placeholder:text-[#A3A79C] focus:border-[#141613]/40 focus:outline-none focus:ring-2 focus:ring-[#141613]/10 sm:text-[15px]"
@@ -80,6 +88,9 @@ export default function LoginPage() {
                 onChange={(e) => setPassword(e.target.value)}
                 required
                 autoComplete="current-password"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
                 className="min-h-12 w-full rounded-xl border border-[#E6E7E0] bg-white pl-3.5 pr-12 text-base text-[#141613] focus:border-[#141613]/40 focus:outline-none focus:ring-2 focus:ring-[#141613]/10 sm:text-[15px]"
               />
               <button

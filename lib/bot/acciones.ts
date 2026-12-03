@@ -12,7 +12,7 @@ import { listarPlantillasWhatsApp } from '@/lib/zernio/enviar';
 import { MOTIVO_TRASPASO, type IntencionConsulta, type IntencionTraspaso } from './herramientas';
 import { NOMBRE_CANAL_BOT, type CanalBot } from './contexto';
 import { tareaDelBotAbierta } from './datos';
-import { PLANTILLA_AVISO_EQUIPO, parametrosAvisoEquipo, telefonosParaAvisar } from './avisos';
+import { PLANTILLA_AVISO_EQUIPO, destinatariosAviso, parametrosAvisoEquipo, telefonosParaAvisar, type PersonaAviso } from './avisos';
 
 // Lo que pasa cuando el bot le pasa una conversación al equipo, o registra una consulta.
 // Solo corre DESPUÉS de que la respuesta al huésped salió (el probador nunca llega acá).
@@ -34,7 +34,7 @@ export interface ResultadoTraspaso {
 }
 
 /** URL pública del panel, para los enlaces que salen por WhatsApp. */
-function urlPanel(ruta: string): string {
+export function urlPanel(ruta: string): string {
   const base =
     process.env.NEXT_PUBLIC_SITE_URL ||
     process.env.PANEL_URL_PUBLICA ||
@@ -46,7 +46,7 @@ function urlPanel(ruta: string): string {
  * WhatsApp al equipo con la plantilla aviso_equipo_asistente, desde la primera línea del
  * lodge. Sin plantilla aprobada no se intenta (Meta lo rechazaría): queda el motivo.
  */
-async function avisarPorWhatsApp(telefonos: string[], parametros: string[]): Promise<{ avisados: string[]; omitido: string | null }> {
+export async function avisarPorWhatsApp(telefonos: string[], parametros: string[]): Promise<{ avisados: string[]; omitido: string | null }> {
   if (!telefonos.length) return { avisados: [], omitido: 'sin_numeros' };
   const cuenta = (await cuentasDe('whatsapp'))[0]?.id;
   if (!cuenta) return { avisados: [], omitido: 'sin_whatsapp' };
@@ -70,10 +70,37 @@ async function avisarPorWhatsApp(telefonos: string[], parametros: string[]): Pro
   return { avisados, omitido: null };
 }
 
+/** A quién avisar: personas de Usuarios con "Recibe los avisos" y los números de Sistema → Avisos. */
+export async function leerDestinatariosAviso(db: SupabaseClient): Promise<{ telefonos: string[]; correos: string[] }> {
+  const [{ data, error }, avisos] = await Promise.all([db.from('equipo').select('telefono, email, activo, recibe_avisos'), leerAjuste(db, 'avisos_equipo')]);
+  if (error) throw new Error(`No se pudo leer el equipo (${error.message})`);
+  return destinatariosAviso((data ?? []) as PersonaAviso[], avisos.numeros ?? []);
+}
+
+/**
+ * Aviso de prueba desde Sistema → Avisos, para que el equipo vea que a ese número le llega.
+ * Lleva la hora: cada prueba es un mensaje distinto (la llave de idempotencia sale del texto).
+ */
+export async function enviarAvisoDePrueba(telefono: string, quien: string): Promise<{ avisados: string[]; omitido: string | null }> {
+  const hora = new Intl.DateTimeFormat('es-CR', { timeZone: 'America/Costa_Rica', dateStyle: 'short', timeStyle: 'short' }).format(new Date());
+  return avisarPorWhatsApp(
+    [telefono],
+    parametrosAvisoEquipo({
+      nombre: 'PRUEBA (no es un huésped)',
+      telefono: null,
+      canal: 'WhatsApp',
+      motivo: 'Aviso de prueba enviado desde el panel',
+      resumen: `Si le llegó a ${quien}, los avisos del asistente llegan a este número. Enviado el ${hora}.`,
+      urgente: false,
+      enlace: urlPanel('/avisos'),
+    }),
+  );
+}
+
 /**
  * Pausa al bot con esta persona (si corresponde), avisa en la campana del panel (con enlace a
- * la bandeja), le manda un WhatsApp a quien esté en /bot → Ajustes → Avisos al equipo, deja
- * una tarea "Contestar a …" y lo anota en el historial. Correo, si está encendido.
+ * la bandeja), le manda un WhatsApp a quien esté marcado en Sistema → Avisos, deja una tarea
+ * "Contestar a …" y lo anota en el historial. Correo, si está encendido.
  */
 export async function aplicarTraspaso(
   db: SupabaseClient,
@@ -114,8 +141,8 @@ export async function aplicarTraspaso(
   let avisoOmitido: string | null = tareaAbierta ? 'ya_avisado' : null;
   if (!tareaAbierta) {
     try {
-      const avisos = await leerAjuste(db, 'avisos_equipo');
-      const telefonos = telefonosParaAvisar(avisos.whatsapp ?? [], c.telefono);
+      const destinatarios = await leerDestinatariosAviso(db);
+      const telefonos = telefonosParaAvisar(destinatarios.telefonos, c.telefono);
       const r = await avisarPorWhatsApp(
         telefonos,
         parametrosAvisoEquipo({ nombre, telefono: c.telefono, canal, motivo, resumen, urgente: t.urgente, enlace: urlPanel(`/bandeja/${c.id}`) }),
@@ -180,8 +207,8 @@ export async function aplicarTraspaso(
   // Correo al equipo: solo si está encendido en los ajustes del asistente (apagado de fábrica).
   if (o.config.avisos_por_correo) {
     try {
-      const avisos = await leerAjuste(db, 'avisos_equipo');
-      for (const para of avisos.correos) {
+      const { correos } = await leerDestinatariosAviso(db);
+      for (const para of correos) {
         await enviarCorreo({
           db,
           para,

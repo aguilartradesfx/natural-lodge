@@ -1,6 +1,7 @@
 import {
   BarChart3,
   BedDouble,
+  BellRing,
   Bot,
   BookOpen,
   CalendarRange,
@@ -132,6 +133,7 @@ export const SECCIONES_MENU: SeccionMenu[] = [
     items: [
       { id: 'conexiones', label: 'Conexiones', descripcion: 'Redes, WhatsApp, correo y Google', icono: PlugZap, ruta: 'conexiones' },
       { id: 'usuarios', label: 'Usuarios', descripcion: 'Equipo y accesos al panel', icono: UserCog, ruta: 'usuarios' },
+      { id: 'avisos', label: 'Avisos', descripcion: 'A qué teléfonos llega el aviso del asistente', icono: BellRing, ruta: 'avisos' },
       { id: 'guia', label: 'Manual', descripcion: 'Cómo usar el panel', icono: BookOpen, ruta: 'guia' },
     ],
   },

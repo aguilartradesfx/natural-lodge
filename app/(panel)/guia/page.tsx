@@ -133,8 +133,11 @@ export default async function Guia() {
               cada una dice qué necesita conectado para funcionar. Las plantillas son los textos de correo y WhatsApp que usan.
             </P>
             <P>
-              El aviso por correo o WhatsApp al equipo cuando el asistente pasa una conversación es la automatización «Avisar al equipo cuando el bot escala». El aviso en la campana del panel
-              sale siempre, aunque esa automatización esté apagada.
+              Cuando el asistente pasa una conversación al equipo, además de la campana del panel les llega un WhatsApp desde la línea del lodge a los números marcados en{' '}
+              <Link href="/avisos" className="font-medium text-[#4D6E16] underline-offset-2 hover:underline">
+                Sistema → Avisos
+              </Link>
+              : las personas de Usuarios con «Recibe los avisos» y los números que agreguen ahí con un nombre (Recepción, un celular de guardia…). Llega una vez por tema.
             </P>
           </Seccion>
 
@@ -253,7 +256,7 @@ export default async function Guia() {
                 'Las dos líneas de WhatsApp se conectan aparte; hasta entonces el asistente no puede contestar por WhatsApp aunque el interruptor esté encendido.',
                 'El correo saliente necesita un buzón conectado (para la secuencia a agencias y los avisos por correo).',
                 'Las notas de voz necesitan la llave de transcripción configurada en el servidor; sin ella, el asistente le pide a la persona que escriba.',
-                'El aviso al equipo por correo o WhatsApp depende de la automatización «Avisar al equipo cuando el bot escala» (apagada de fábrica). El aviso en la campana funciona siempre.',
+                'El aviso al equipo por WhatsApp llega a los números marcados en Sistema → Avisos; el de correo, además, necesita estar encendido ahí y un correo para enviar. El aviso en la campana funciona siempre.',
               ]}
             />
           </Seccion>

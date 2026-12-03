@@ -1,5 +1,7 @@
 // Tipos que comparten las pantallas del asistente (/bot, /bot/probar, /revision).
 
+import type { NumeroAviso } from '@/lib/bot/avisos';
+
 export type PromptAgente = {
   agent_key: string;
   display_name: string;
@@ -27,13 +29,11 @@ export interface MiembroAviso {
   id: string;
   nombre: string;
   telefono: string | null;
-  email: string | null;
+  recibe_avisos: boolean;
 }
 
-/** Avisos al equipo en /bot → Ajustes. */
+/** Para /bot → Ajustes: quién recibe el aviso (se cambia en Sistema → Avisos) y los números para probar el bot. */
 export interface DatosAvisosEquipo {
   equipo: MiembroAviso[];
-  avisos: { correos: string[]; whatsapp: string[] };
-  /** Estado en Meta de la plantilla aviso_equipo_asistente (APPROVED, PENDING…); null si no existe o no se pudo leer. */
-  plantilla: string | null;
+  numeros: NumeroAviso[];
 }

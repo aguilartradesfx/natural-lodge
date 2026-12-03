@@ -1,5 +1,6 @@
 import 'server-only';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import type { NumeroAviso } from '@/lib/bot/avisos';
 
 // Ajustes del panel (tabla `ajustes`, clave → valor jsonb): interruptores y configuración
 // que se cambian desde el panel sin deploy. Cada clave tiene su forma y su valor por
@@ -26,10 +27,15 @@ export interface AjustesResenasIa {
 }
 
 export interface AjustesAvisos {
-  /** Correos que reciben los avisos de escalamiento (además de la campana del panel). */
-  correos: string[];
-  /** Teléfonos (E.164) que reciben el aviso por WhatsApp (plantilla aprobada). */
-  whatsapp: string[];
+  /**
+   * Números sueltos que reciben el aviso del asistente por WhatsApp (Recepción, un celular de
+   * guardia…), además de las personas de Usuarios con "Recibe los avisos" (equipo.recibe_avisos).
+   * Se manejan en Sistema → Avisos.
+   */
+  numeros: NumeroAviso[];
+  /** Hasta el 2026-12-03 las listas eran fijas; quedaron en la base pero ya no se leen. */
+  correos?: string[];
+  whatsapp?: string[];
 }
 
 /** Correo saliente de las automatizaciones (paquete 6, lib/correo.ts). */
@@ -92,7 +98,7 @@ export const AJUSTES_POR_DEFECTO: Ajustes = {
     instrucciones: '',
     firma: '— El equipo de Natural Lodge Caño Negro',
   },
-  avisos_equipo: { correos: [], whatsapp: [] },
+  avisos_equipo: { numeros: [] },
   correo_saliente: { cuenta_id: null, remitente_nombre: 'Natural Lodge Caño Negro', responder_a: null },
   revision_diaria: { ultima_at: null, resumen: {}, errores: [] },
   bot_config: { espera_segundos: 25, pausa_horas_traspaso: 12, crear_tarea: true, registrar_consultas: true, avisos_por_correo: false, silencio_tras_equipo_horas: 12, telefonos_prueba: [] },

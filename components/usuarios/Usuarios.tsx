@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useTransition, type FormEvent, type ReactNode } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Bell, Loader2, Mail, Pencil, Send, UserPlus } from 'lucide-react';
 import { AvisoFlotante, CLASE_BOTON_PRIMARIO, CLASE_BOTON_SECUNDARIO, CLASE_INPUT, Campo, Hoja, api, fechaRelativa, formatoTelefono, mensajeError, useAviso, type DatosAviso } from '@/components/panel/comun';
@@ -187,6 +188,11 @@ export default function Usuarios({ personas, yoId, yoEmail }: { personas: Person
       </section>
       <p className="hidden px-1 text-[12.5px] text-[#A3A79C] lg:block">
         Quien no tiene acceso igual aparece como responsable y como autor en el historial (vienen de GHL). Los mensajes que llegan desde el teléfono de alguien del equipo no se tratan como de un cliente.
+        «Avisos del bot» manda un WhatsApp a esa persona cuando el asistente pasa una conversación; para sumar un número que no es de una persona (Recepción), andá a{' '}
+        <Link href="/avisos" className="font-medium text-[#4D6E16] hover:underline">
+          Avisos
+        </Link>
+        .
       </p>
 
       {/* ── Teléfono: una tarjeta por persona ── */}
@@ -389,7 +395,12 @@ function HojaPersona({ persona, onCerrar, onGuardada }: { persona: PersonaUsuari
             ))}
           </div>
         </fieldset>
-        <Opcion activo={form.recibe_avisos} onCambiar={(v) => campo('recibe_avisos', v)} titulo="Recibe los avisos del bot" texto="Marca a quién le corresponden los avisos cuando el asistente pasa una conversación al equipo." />
+        <Opcion
+          activo={form.recibe_avisos}
+          onCambiar={(v) => campo('recibe_avisos', v)}
+          titulo="Recibe los avisos del bot"
+          texto="Le llega un WhatsApp (necesita teléfono) cuando el asistente pasa una conversación al equipo. Los números que no son de una persona, como Recepción, se agregan en Sistema → Avisos."
+        />
         {!nueva ? <Opcion activo={form.activo} onCambiar={(v) => campo('activo', v)} titulo="Activa" texto="Inactiva no aparece para asignar contactos ni tareas." /> : null}
       </form>
     </Hoja>
