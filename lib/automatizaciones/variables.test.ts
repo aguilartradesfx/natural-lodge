@@ -21,6 +21,26 @@ describe('renderizar (variables estilo GHL)', () => {
     expect(r.faltantes).toEqual([]);
   });
 
+  it('nombres en mayúsculas (como llegan de Orbe) salen con mayúscula inicial', () => {
+    const gritado: FuentesVariables = { contacto: { ...ANA.contacto!, nombre: 'JOE', apellidos: "DE LA CRUZ-O'NEIL" } };
+    expect(renderizar('Dear {{contact.first_name}} / {{contact.name}}', gritado).texto).toBe("Dear Joe / Joe De La Cruz-O'Neil");
+    expect(diccionario({ contacto: { ...ANA.contacto!, nombre: 'maría josé' } })['contact.first_name']).toBe('María José');
+    // Si ya viene con mayúsculas y minúsculas, se respeta tal cual.
+    expect(diccionario({ contacto: { ...ANA.contacto!, nombre: 'McKenzie' } })['contact.first_name']).toBe('McKenzie');
+  });
+
+  it('la habitación sale con su nombre, no con el código de Orbe', () => {
+    const con = (tipo_habitacion: string, idioma?: string): FuentesVariables => ({ ...ANA, reserva: { ...ANA.reserva!, tipo_habitacion }, idioma });
+    expect(diccionario(con('STAN'))['contact.tipo_de_habitacin']).toBe('Standard Room');
+    expect(diccionario(con('SUP'))['reserva.habitacion']).toBe('Superior Room');
+    expect(diccionario(con('SUP_DOUBLE'))['contact.tipo_de_habitacion']).toBe('Superior Room (two double beds)');
+    expect(diccionario(con('SUPR'))['reserva.habitacion']).toBe('Superior Room');
+    expect(diccionario(con('STAN', 'es'))['reserva.habitacion']).toBe('Habitación Estándar');
+    expect(diccionario(con('SUP_DOUBLE', 'es'))['reserva.habitacion']).toBe('Habitación Superior (dos camas dobles)');
+    // Un código que no conocemos queda como viene.
+    expect(diccionario(con('WETL'))['reserva.habitacion']).toBe('WETL');
+  });
+
   it('fechas en español si la plantilla es en español', () => {
     expect(fechaLegible('2027-01-07T15:00:00-06:00', 'es')).toBe('7 de enero de 2027');
   });

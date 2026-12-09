@@ -33,7 +33,7 @@ const anon = createClient(url, env.NEXT_PUBLIC_SUPABASE_ANON_KEY, { auth: { pers
 
 const { data: link, error: e1 } = await admin.auth.admin.generateLink({ type: 'magiclink', email });
 if (e1) throw e1;
-const { data, error: e2 } = await anon.auth.verifyOtp({ token_hash: link.properties.hashed_token, type: 'magiclink' });
+const { data, error: e2 } = await anon.auth.verifyOtp({ token_hash: link.properties.hashed_token, type: 'email' });
 if (e2) throw e2;
 
 const valor = 'base64-' + Buffer.from(JSON.stringify(data.session)).toString('base64url');

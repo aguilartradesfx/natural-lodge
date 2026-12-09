@@ -118,6 +118,30 @@ function texto(v: unknown): string {
   return '';
 }
 
+/**
+ * "JOE" → "Joe", "maría josé" → "María José", "DE LA CRUZ-O'NEIL" → "De La Cruz-O'Neil".
+ * Orbe y las agencias mandan los nombres en mayúsculas; si ya vienen mezclados, se respetan.
+ */
+export function nombrePropio(s: string): string {
+  if (!/\p{L}/u.test(s) || (s !== s.toUpperCase() && s !== s.toLowerCase())) return s;
+  return s.toLowerCase().replace(/(^|[\s\-'’])(\p{L})/gu, (_m, antes: string, letra: string) => antes + letra.toUpperCase());
+}
+
+// Códigos de habitación de Orbe → nombre (canonegrolodge.com/rooms: Standard y Superior).
+const HABITACIONES: Record<string, { en: string; es: string }> = {
+  STAN: { en: 'Standard Room', es: 'Habitación Estándar' },
+  SUP: { en: 'Superior Room', es: 'Habitación Superior' },
+  SUP_DOUBLE: { en: 'Superior Room (two double beds)', es: 'Habitación Superior (dos camas dobles)' },
+};
+
+/** Nombre de la habitación para el huésped; un código desconocido queda como viene. */
+export function habitacionLegible(codigo: string, idioma = 'en'): string {
+  const c = codigo.trim().toUpperCase();
+  const h = HABITACIONES[c] ?? (c.startsWith('SUP') ? HABITACIONES.SUP : c.startsWith('STAN') ? HABITACIONES.STAN : null);
+  if (!h) return codigo.trim();
+  return idioma.toLowerCase().startsWith('es') ? h.es : h.en;
+}
+
 function nochesEntre(ci: string | null, co: string | null): string {
   if (!ci || !co) return '';
   const a = Date.parse(ci);
@@ -136,8 +160,8 @@ export function diccionario(f: FuentesVariables): Record<string, string> {
   // Campos personalizados primero: los fijos de abajo los pisan.
   for (const [k, v] of Object.entries(c?.campos ?? {})) d[`contact.${k}`] = texto(v);
 
-  const nombre = texto(c?.nombre);
-  const apellidos = texto(c?.apellidos);
+  const nombre = nombrePropio(texto(c?.nombre));
+  const apellidos = nombrePropio(texto(c?.apellidos));
   const completo = [nombre, apellidos].filter(Boolean).join(' ');
   Object.assign(d, {
     'contact.first_name': nombre,
@@ -154,17 +178,18 @@ export function diccionario(f: FuentesVariables): Record<string, string> {
 
   if (r) {
     const huespedes = (r.adultos ?? 0) + (r.ninos ?? 0);
+    const habitacion = habitacionLegible(texto(r.tipo_habitacion), idioma);
     Object.assign(d, {
       // Los nombres de los campos personalizados de GHL, tal como los usan las plantillas.
       'contact.id_de_reserva': texto(r.id_reserva_principal),
       'contact.checkin': fechaLegible(r.check_in, idioma),
       'contact.checkout': fechaLegible(r.check_out, idioma),
-      'contact.tipo_de_habitacin': texto(r.tipo_habitacion),
-      'contact.tipo_de_habitacion': texto(r.tipo_habitacion),
+      'contact.tipo_de_habitacin': habitacion,
+      'contact.tipo_de_habitacion': habitacion,
       'reserva.id': texto(r.id_reserva_principal),
       'reserva.check_in': fechaLegible(r.check_in, idioma),
       'reserva.check_out': fechaLegible(r.check_out, idioma),
-      'reserva.habitacion': texto(r.tipo_habitacion),
+      'reserva.habitacion': habitacion,
       'reserva.adultos': r.adultos === null || r.adultos === undefined ? '' : String(r.adultos),
       'reserva.ninos': r.ninos === null || r.ninos === undefined ? '' : String(r.ninos),
       'reserva.huespedes': huespedes ? String(huespedes) : '',

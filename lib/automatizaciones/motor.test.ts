@@ -208,3 +208,30 @@ describe('vistaPrevia', () => {
     expect(v.mensajes[2]).toMatchObject({ motivo: 'La plantilla no tiene asunto: este correo no se envía hasta ponérselo.' });
   });
 });
+
+describe('correos de reenvío de Booking/Expedia', () => {
+  it('no le escribe a un correo de reenvío de Booking mientras el remitente no esté registrado allá', async () => {
+    m.obtenerContacto.mockResolvedValue({ ...CONTACTO, email: 'jdoe.123456@guest.booking.com' });
+    const { db } = dbFalsa(responder);
+    const r = await dispararAutomatizacion(db as never, 'checkin_manana', { contactoId: 'c1', claveUnica: 'checkin_manana:R1' });
+    expect(r.estado).toBe('omitida');
+    expect(r.detalle).toContain('Booking.com');
+    expect(m.enviarCorreo).not.toHaveBeenCalled();
+  });
+
+  it('sí le escribe cuando el remitente ya está registrado (correo_saliente.reenvios_ota)', async () => {
+    m.obtenerContacto.mockResolvedValue({ ...CONTACTO, email: 'abc@m.expediapartnercentral.com' });
+    const { db } = dbFalsa((op) => (op.tabla === 'ajustes' ? { data: { valor: { reenvios_ota: true } } } : responder(op)));
+    const r = await dispararAutomatizacion(db as never, 'checkin_manana', { contactoId: 'c1', claveUnica: 'checkin_manana:R1' });
+    expect(r.estado).toBe('ok');
+    expect(m.enviarCorreo).toHaveBeenCalledTimes(1);
+  });
+
+  it('la vista previa avisa que a ese correo no se le enviaría', async () => {
+    m.obtenerContacto.mockResolvedValue({ ...CONTACTO, email: 'jdoe.123456@guest.booking.com' });
+    const { db } = dbFalsa(responder);
+    const v = await vistaPrevia(db as never, 'checkin_manana', 'c1');
+    expect(v.mensajes[0]).toMatchObject({ canal: 'correo', seEnviaria: false });
+    expect(v.mensajes[0].motivo).toContain('Booking.com');
+  });
+});

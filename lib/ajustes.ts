@@ -46,6 +46,12 @@ export interface AjustesCorreoSaliente {
   remitente_nombre: string;
   /** Adónde llegan las respuestas, si no es el mismo buzón. */
   responder_a: string | null;
+  /**
+   * El remitente ya está registrado en la extranet de Booking.com / Expedia / Agoda, así que
+   * sus correos de reenvío (…@guest.booking.com) sí entregan. Mientras no, las automatizaciones
+   * no les escriben (rebotarían). Ver lib/correo/reenvios.ts.
+   */
+  reenvios_ota?: boolean;
 }
 
 /** Resumen de la última revisión diaria (cron de las 9 a. m., paquete 6). */
@@ -99,7 +105,7 @@ export const AJUSTES_POR_DEFECTO: Ajustes = {
     firma: '— El equipo de Natural Lodge Caño Negro',
   },
   avisos_equipo: { numeros: [] },
-  correo_saliente: { cuenta_id: null, remitente_nombre: 'Natural Lodge Caño Negro', responder_a: null },
+  correo_saliente: { cuenta_id: null, remitente_nombre: 'Natural Lodge Caño Negro', responder_a: null, reenvios_ota: false },
   revision_diaria: { ultima_at: null, resumen: {}, errores: [] },
   bot_config: { espera_segundos: 25, pausa_horas_traspaso: 12, crear_tarea: true, registrar_consultas: true, avisos_por_correo: false, silencio_tras_equipo_horas: 12, telefonos_prueba: [] },
 };

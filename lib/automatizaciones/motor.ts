@@ -4,6 +4,8 @@ import { ErrorCrm, agregarEtiquetas, nombreCompleto, notificar, obtenerContacto,
 import type { Automatizacion, Contacto, ReservaOrbe } from '@/lib/crm/tipos';
 import { enviarCorreo } from '@/lib/correo';
 import { enlaceBaja } from '@/lib/correo/baja';
+import { esReenvioOta } from '@/lib/correo/reenvios';
+import { leerAjuste } from '@/lib/ajustes';
 import { cargarPlantillaCorreo, crearTarea, moverOportunidad } from './acciones';
 import { armarCorreo } from './armado';
 import { configEfectiva, definicionDe, plantillaCorreoDe, plantillaWhatsAppDe, requisitosDe, NOMBRE_REQUISITO, type Requisito } from './catalogo';
@@ -98,9 +100,22 @@ function fuentesDe(c: Contexto): FuentesVariables {
 
 // ── Acciones de mensaje ──────────────────────────────────────────
 
+/**
+ * Si el correo es un alias de reenvío de Booking/Expedia/Agoda y el remitente todavía no está
+ * registrado en su extranet, el motivo para no escribirle (rebotaría); si no, null.
+ */
+async function bloqueoReenvio(db: SupabaseClient, email: string | null): Promise<string | null> {
+  const plataforma = esReenvioOta(email);
+  if (!plataforma) return null;
+  if ((await leerAjuste(db, 'correo_saliente')).reenvios_ota) return null;
+  return `Es un correo de reenvío de ${plataforma}: no se envía hasta registrar el remitente en la extranet de ${plataforma}`;
+}
+
 async function mandarCorreo(c: Contexto, db: SupabaseClient, ref: string, extra: { rastrear?: boolean; datos?: Record<string, unknown>; metadata?: Record<string, string> } = {}) {
   if (!c.contacto) throw new Omision('No hay contacto');
   if (!c.contacto.email) throw new Omision('El contacto no tiene correo');
+  const bloqueo = await bloqueoReenvio(db, c.contacto.email);
+  if (bloqueo) throw new Omision(bloqueo);
   const plantilla = await cargarPlantillaCorreo(db, ref);
   if (!plantilla) throw new ErrorCrm('datos', `La plantilla de correo «${ref}» no existe.`);
   const correo = armarCorreo(plantilla, fuentesDe(c));
@@ -449,6 +464,7 @@ export async function vistaPrevia(db: SupabaseClient, clave: string, contactoId:
   if (usaReserva && !reserva) avisos.push('Este contacto no tiene reservas: los datos de la reserva quedan vacíos.');
 
   const conexiones = simple(await estadoConexiones(db));
+  const bloqueo = await bloqueoReenvio(db, contacto.email);
   const mensajes: MensajePrevia[] = [];
 
   const previaCorreo = async (ref: string, etiqueta: string) => {
@@ -464,9 +480,11 @@ export async function vistaPrevia(db: SupabaseClient, clave: string, contactoId:
         ? 'El contacto no tiene correo.'
         : contacto.dnd
           ? 'El contacto está marcado como no contactar.'
-          : !conexiones.correo
-            ? 'Todavía no hay un correo conectado.'
-            : null;
+          : bloqueo
+            ? `${bloqueo}.`
+            : !conexiones.correo
+              ? 'Todavía no hay un correo conectado.'
+              : null;
     mensajes.push({
       canal: 'correo',
       etiqueta,
