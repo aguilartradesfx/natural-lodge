@@ -63,7 +63,7 @@ export default async function PaginaAvisos() {
       numeros={avisos.numeros ?? []}
       correoEncendido={config.avisos_por_correo}
       plantilla={plantilla}
-      correo={correo ? (correo.tipo === 'zernio' ? correo.direccion ?? correo.nombreCuenta ?? 'el buzón conectado' : correo.desde) : null}
+      correo={correo?.desde ?? null}
       recientes={ultimos}
     />
   );

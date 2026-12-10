@@ -44,7 +44,7 @@ export async function estadoConexiones(db: SupabaseClient, opts: { fresco?: bool
 
   const estado: EstadoConexiones = {
     correo: correo
-      ? { conectado: true, detalle: correo.tipo === 'zernio' ? correo.direccion ?? correo.nombreCuenta ?? 'Buzón en Zernio' : `Resend (${correo.desde})` }
+      ? { conectado: true, detalle: `Resend (${correo.desde})` }
       : { conectado: false, detalle: 'Sin conectar' },
     whatsapp,
     google,

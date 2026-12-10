@@ -2,15 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { dbFalsa, type OpFalsa } from './automatizaciones/prueba-db';
 
 const m = vi.hoisted(() => ({
-  cuentasZernio: vi.fn(),
-  zernio: vi.fn(),
-  zernioConfigurado: vi.fn(() => true),
   obtenerContacto: vi.fn(),
   buscarExistente: vi.fn(),
   registrarActividad: vi.fn<(...a: unknown[]) => Promise<{ id: string }>>(async () => ({ id: 'act1' })),
+  fetch: vi.fn(),
 }));
 
-vi.mock('@/lib/zernio/cliente', () => ({ cuentasZernio: m.cuentasZernio, zernio: m.zernio, zernioConfigurado: m.zernioConfigurado }));
 vi.mock('@/lib/crm/contactos', async (original) => ({
   ...(await original<typeof import('@/lib/crm/contactos')>()),
   obtenerContacto: m.obtenerContacto,
@@ -18,74 +15,66 @@ vi.mock('@/lib/crm/contactos', async (original) => ({
   registrarActividad: m.registrarActividad,
 }));
 
-import { correoConectado, enviarCorreo, esCuentaCorreo } from './correo';
+import { correoConectado, enviarCorreo, etiquetasResend } from './correo';
 
-const responder = (op: OpFalsa) => (op.tabla === 'ajustes' ? { data: null } : undefined);
-const GMAIL = { id: 'g1', plataforma: 'google', activa: true, necesitaReconexion: false, usuario: 'info@lodge.com', nombre: 'Lodge', crudo: { grantedAreas: ['email'] } };
-const INSTAGRAM = { id: 'i1', plataforma: 'instagram', activa: true, necesitaReconexion: false, usuario: 'lodge', nombre: 'Lodge', crudo: {} };
+let ajuste: Record<string, unknown> | null = null;
+const responder = (op: OpFalsa) => (op.tabla === 'ajustes' ? { data: ajuste ? { valor: ajuste } : null } : undefined);
+const respuesta = (status: number, cuerpo: unknown) => ({ ok: status < 400, status, statusText: '', json: async () => cuerpo });
 
 beforeEach(() => {
   vi.clearAllMocks();
-  m.zernioConfigurado.mockReturnValue(true);
+  vi.stubGlobal('fetch', m.fetch);
+  ajuste = null;
   m.obtenerContacto.mockResolvedValue({ id: 'c1', dnd: false });
   m.buscarExistente.mockResolvedValue(null);
-  delete process.env.RESEND_API_KEY;
-  delete process.env.RESEND_FROM;
+  m.fetch.mockResolvedValue(respuesta(200, { id: 'em1' }));
+  process.env.RESEND_API_KEY = 're_x';
+  process.env.RESEND_FROM = 'reservaciones@lodge.com';
 });
 afterEach(() => {
+  vi.unstubAllGlobals();
   delete process.env.RESEND_API_KEY;
   delete process.env.RESEND_FROM;
 });
 
-describe('esCuentaCorreo', () => {
-  it('solo buzones activos con el área de correo', () => {
-    expect(esCuentaCorreo(GMAIL)).toBe(true);
-    expect(esCuentaCorreo(INSTAGRAM)).toBe(false);
-    expect(esCuentaCorreo({ ...GMAIL, crudo: { grantedAreas: ['calendar'] } })).toBe(false);
-    expect(esCuentaCorreo({ ...GMAIL, necesitaReconexion: true })).toBe(false);
-    expect(esCuentaCorreo({ ...GMAIL, plataforma: 'imap', crudo: {} })).toBe(true);
+describe('correoConectado (solo Resend)', () => {
+  it('hace falta RESEND_API_KEY y RESEND_FROM', async () => {
+    const { db } = dbFalsa(responder);
+    expect(await correoConectado(db as never)).toEqual({ tipo: 'resend', desde: 'reservaciones@lodge.com' });
+    delete process.env.RESEND_FROM;
+    expect(await correoConectado(db as never)).toBeNull();
+    process.env.RESEND_FROM = 'reservaciones@lodge.com';
+    delete process.env.RESEND_API_KEY;
+    expect(await correoConectado(db as never)).toBeNull();
   });
 });
 
-describe('correoConectado', () => {
-  it('hoy (solo Instagram/Facebook en Zernio y sin Resend) no hay correo', async () => {
-    m.cuentasZernio.mockResolvedValue([INSTAGRAM]);
-    const { db } = dbFalsa(responder);
-    expect(await correoConectado(db as never)).toBeNull();
-  });
-
-  it('un buzón en Zernio', async () => {
-    m.cuentasZernio.mockResolvedValue([INSTAGRAM, GMAIL]);
-    const { db } = dbFalsa(responder);
-    expect(await correoConectado(db as never)).toMatchObject({ tipo: 'zernio', cuentaId: 'g1' });
-  });
-
-  it('RESEND_API_KEY sola NO alcanza (es la de las alertas): hace falta RESEND_FROM', async () => {
-    m.cuentasZernio.mockResolvedValue([]);
-    process.env.RESEND_API_KEY = 're_x';
-    const { db } = dbFalsa(responder);
-    expect(await correoConectado(db as never)).toBeNull();
-    process.env.RESEND_FROM = 'hola@lodge.com';
-    expect(await correoConectado(db as never)).toEqual({ tipo: 'resend', desde: 'hola@lodge.com' });
+describe('etiquetasResend', () => {
+  it('solo letras, números, guion y guion bajo (lo que acepta Resend)', () => {
+    expect(etiquetasResend({ contactoId: 'c1-uuid', automatizacion: 'checkin_hoy', raro: 'a b@c', vacio: '' })).toEqual([
+      { name: 'contactoId', value: 'c1-uuid' },
+      { name: 'automatizacion', value: 'checkin_hoy' },
+      { name: 'raro', value: 'a_b_c' },
+    ]);
+    expect(etiquetasResend(undefined)).toEqual([]);
   });
 });
 
 describe('enviarCorreo', () => {
   const base = { para: 'ana@x.com', asunto: 'Hola', html: '<p>Hola</p>', contactoId: 'c1', autor: 'automatizacion' };
 
-  it('sin correo conectado lanza ErrorCrm de conexión y no llama a nadie', async () => {
-    m.cuentasZernio.mockResolvedValue([INSTAGRAM]);
+  it('sin Resend configurado lanza ErrorCrm de conexión y no llama a nadie', async () => {
+    delete process.env.RESEND_FROM;
     const { db } = dbFalsa(responder);
     await expect(enviarCorreo({ db: db as never, ...base })).rejects.toMatchObject({ name: 'ErrorCrm', codigo: 'conexion' });
-    expect(m.zernio).not.toHaveBeenCalled();
+    expect(m.fetch).not.toHaveBeenCalled();
   });
 
   it('respeta no contactar', async () => {
     m.obtenerContacto.mockResolvedValue({ id: 'c1', dnd: true });
-    m.cuentasZernio.mockResolvedValue([GMAIL]);
     const { db } = dbFalsa(responder);
     await expect(enviarCorreo({ db: db as never, ...base })).rejects.toMatchObject({ codigo: 'datos' });
-    expect(m.zernio).not.toHaveBeenCalled();
+    expect(m.fetch).not.toHaveBeenCalled();
   });
 
   it('nunca un correo sin asunto', async () => {
@@ -93,15 +82,31 @@ describe('enviarCorreo', () => {
     await expect(enviarCorreo({ db: db as never, ...base, asunto: '  ' })).rejects.toThrow('sin asunto');
   });
 
-  it('envía por Zernio con rastreo y deja la actividad con el asunto', async () => {
-    m.cuentasZernio.mockResolvedValue([GMAIL]);
-    m.zernio.mockResolvedValue({ data: { id: 'msg1', threadId: 'th1' } });
+  it('envía por Resend con nombre, responder-a, etiquetas y enlace de baja, y deja la actividad', async () => {
+    ajuste = { remitente_nombre: 'Natural Lodge', responder_a: 'reservaciones@mail.lodge.com' };
     const { db } = dbFalsa(responder);
-    const r = await enviarCorreo({ db: db as never, ...base, rastrear: true, metadata: { contactoId: 'c1' } });
-    expect(r).toEqual({ actividadId: 'act1', proveedor: 'zernio', mensajeId: 'msg1', hiloId: 'th1' });
-    const [ruta, init] = m.zernio.mock.calls[0];
-    expect(ruta).toBe('/email/messages');
-    expect(JSON.parse(init.body)).toMatchObject({ accountId: 'g1', to: [{ email: 'ana@x.com' }], subject: 'Hola', trackReplies: true, metadata: { contactoId: 'c1' } });
-    expect(m.registrarActividad.mock.calls[0][1]).toMatchObject({ tipo: 'correo', direccion: 'saliente', externo_id: 'correo:zernio:msg1', datos: { asunto: 'Hola' } });
+    const r = await enviarCorreo({ db: db as never, ...base, metadata: { contactoId: 'c1', automatizacion: 'checkin_hoy' }, enlaceBaja: 'https://panel/baja?c=c1' });
+    expect(r).toEqual({ actividadId: 'act1', proveedor: 'resend', mensajeId: 'em1', hiloId: null });
+    const [url, init] = m.fetch.mock.calls[0];
+    expect(url).toBe('https://api.resend.com/emails');
+    expect(JSON.parse(init.body)).toMatchObject({
+      from: 'Natural Lodge <reservaciones@lodge.com>',
+      to: ['ana@x.com'],
+      subject: 'Hola',
+      reply_to: 'reservaciones@mail.lodge.com',
+      headers: { 'List-Unsubscribe': '<https://panel/baja?c=c1>' },
+      tags: [
+        { name: 'contactoId', value: 'c1' },
+        { name: 'automatizacion', value: 'checkin_hoy' },
+      ],
+    });
+    expect(m.registrarActividad.mock.calls[0][1]).toMatchObject({ tipo: 'correo', direccion: 'saliente', externo_id: 'correo:resend:em1', datos: { asunto: 'Hola', proveedor: 'resend' } });
+  });
+
+  it('si Resend rechaza, lanza con su mensaje y no deja actividad', async () => {
+    m.fetch.mockResolvedValue(respuesta(422, { message: 'Invalid `to` field' }));
+    const { db } = dbFalsa(responder);
+    await expect(enviarCorreo({ db: db as never, ...base })).rejects.toThrow('Resend 422: Invalid `to` field');
+    expect(m.registrarActividad).not.toHaveBeenCalled();
   });
 });

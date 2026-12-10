@@ -64,38 +64,63 @@ async function procesarRespuesta(db: SupabaseClient, evento: Obj): Promise<'proc
   return (await detenerPorRespuesta(db, contactoId, { canal: 'correo', at, asunto, texto: cuerpo })) ? 'procesado' : 'ignorado';
 }
 
+export interface Rebote {
+  temporal: boolean;
+  tipo: string;
+  accion: string;
+  estado: string;
+  diagnostico: string;
+  mensajeId: string;
+  /** Clave de la automatización que mandó el correo, si se sabe. */
+  automatizacion: string;
+  /** Quién avisó del rebote ('zernio', 'resend'). */
+  autor: string;
+}
+
+/**
+ * Anota el rebote en el historial; si no es temporal, detiene la secuencia de prospección y
+ * corre "Correo rebotado". Lo usan los eventos de Zernio y los de Resend.
+ */
+export async function registrarRebote(db: SupabaseClient, contactoId: string, r: Rebote): Promise<'procesado'> {
+  await registrarActividad(db, {
+    contacto_id: contactoId,
+    tipo: 'sistema',
+    contenido: r.temporal
+      ? `Un correo rebotó temporalmente${r.diagnostico ? `: ${r.diagnostico}` : ''}.`
+      : `El correo rebotó${r.diagnostico ? `: ${r.diagnostico}` : ''}. Revisá la dirección.`,
+    autor: r.autor,
+    datos: { evento: 'email.bounced', tipo: r.tipo, accion: r.accion, estado: r.estado, diagnostico: r.diagnostico, mensaje_id: r.mensajeId },
+  }).catch((e) => console.error('correo: no se pudo anotar el rebote', e));
+  if (r.temporal) return 'procesado';
+
+  const insc = await detenerInscripcionDe(db, contactoId, `El correo rebotó${r.estado ? ` (${r.estado})` : ''}`);
+  const deLaSecuencia = !!insc || r.automatizacion === 'prospeccion_secuencia';
+  if (deLaSecuencia) {
+    await dispararAutomatizacion(db, 'prospeccion_rebotes', {
+      contactoId,
+      oportunidadId: insc?.oportunidad_id ?? null,
+      claveUnica: `prospeccion_rebotes:${contactoId}:${r.mensajeId}`,
+      datos: { diagnostico: r.diagnostico, tipo: r.tipo, accion: r.accion, inscripcion_id: insc?.id ?? null },
+    });
+  }
+  return 'procesado';
+}
+
 async function procesarRebote(db: SupabaseClient, evento: Obj): Promise<'procesado' | 'ignorado'> {
   const contactoId = await contactoDelEvento(db, evento, ['bounce.recipient', 'recipient', 'bounce.email', 'email.to', 'to']);
   if (!contactoId) return 'ignorado';
   const tipo = texto(campo(evento, 'bounce.type', 'type')).toLowerCase();
   const accion = texto(campo(evento, 'bounce.recommendedAction', 'recommendedAction')).toLowerCase();
-  const diagnostico = texto(campo(evento, 'bounce.diagnostic', 'diagnostic', 'bounce.reason', 'reason')).slice(0, 300);
-  const estado = texto(campo(evento, 'bounce.status', 'status'));
-  const mensajeId = texto(campo(evento, 'email.messageId', 'messageId', 'bounce.messageId')) || texto(evento.id) || new Date().toISOString();
-  const temporal = tipo === 'soft' && accion === 'retry';
-
-  await registrarActividad(db, {
-    contacto_id: contactoId,
-    tipo: 'sistema',
-    contenido: temporal
-      ? `Un correo rebotó temporalmente${diagnostico ? `: ${diagnostico}` : ''}.`
-      : `El correo rebotó${diagnostico ? `: ${diagnostico}` : ''}. Revisá la dirección.`,
+  return registrarRebote(db, contactoId, {
+    temporal: tipo === 'soft' && accion === 'retry',
+    tipo,
+    accion,
+    estado: texto(campo(evento, 'bounce.status', 'status')),
+    diagnostico: texto(campo(evento, 'bounce.diagnostic', 'diagnostic', 'bounce.reason', 'reason')).slice(0, 300),
+    mensajeId: texto(campo(evento, 'email.messageId', 'messageId', 'bounce.messageId')) || texto(evento.id) || new Date().toISOString(),
+    automatizacion: texto(campo(evento, 'metadata.automatizacion', 'email.metadata.automatizacion')),
     autor: 'zernio',
-    datos: { evento: 'email.bounced', tipo, accion, estado, diagnostico, mensaje_id: mensajeId },
-  }).catch((e) => console.error('correo: no se pudo anotar el rebote', e));
-  if (temporal) return 'procesado';
-
-  const insc = await detenerInscripcionDe(db, contactoId, `El correo rebotó${estado ? ` (${estado})` : ''}`);
-  const deLaSecuencia = !!insc || texto(campo(evento, 'metadata.automatizacion', 'email.metadata.automatizacion')) === 'prospeccion_secuencia';
-  if (deLaSecuencia) {
-    await dispararAutomatizacion(db, 'prospeccion_rebotes', {
-      contactoId,
-      oportunidadId: insc?.oportunidad_id ?? null,
-      claveUnica: `prospeccion_rebotes:${contactoId}:${mensajeId}`,
-      datos: { diagnostico, tipo, accion, inscripcion_id: insc?.id ?? null },
-    });
-  }
-  return 'procesado';
+  });
 }
 
 export async function procesarEventoCorreo(db: SupabaseClient, evento: Obj): Promise<'procesado' | 'ignorado' | 'duplicado'> {

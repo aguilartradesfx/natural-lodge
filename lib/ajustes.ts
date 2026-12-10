@@ -40,12 +40,14 @@ export interface AjustesAvisos {
 
 /** Correo saliente de las automatizaciones (paquete 6, lib/correo.ts). */
 export interface AjustesCorreoSaliente {
-  /** Cuenta de correo de Zernio que envía. null: la primera conectada. */
+  /** Ya no se usa: el correo sale por Resend (antes, la cuenta de Zernio que enviaba). */
   cuenta_id: string | null;
   /** Nombre que ve quien recibe ("Natural Lodge Caño Negro"). */
   remitente_nombre: string;
-  /** Adónde llegan las respuestas, si no es el mismo buzón. */
+  /** "Responder a" de los correos: la dirección que recibe Resend (las respuestas entran al panel). */
   responder_a: string | null;
+  /** A quién se le reenvía una copia de cada respuesta que entra (el buzón del equipo). */
+  copia_respuestas_a?: string | null;
   /**
    * El remitente ya está registrado en la extranet de Booking.com / Expedia / Agoda, así que
    * sus correos de reenvío (…@guest.booking.com) sí entregan. Mientras no, las automatizaciones
@@ -105,7 +107,7 @@ export const AJUSTES_POR_DEFECTO: Ajustes = {
     firma: '— El equipo de Natural Lodge Caño Negro',
   },
   avisos_equipo: { numeros: [] },
-  correo_saliente: { cuenta_id: null, remitente_nombre: 'Natural Lodge Caño Negro', responder_a: null, reenvios_ota: false },
+  correo_saliente: { cuenta_id: null, remitente_nombre: 'Natural Lodge Caño Negro', responder_a: null, copia_respuestas_a: null, reenvios_ota: false },
   revision_diaria: { ultima_at: null, resumen: {}, errores: [] },
   bot_config: { espera_segundos: 25, pausa_horas_traspaso: 12, crear_tarea: true, registrar_consultas: true, avisos_por_correo: false, silencio_tras_equipo_horas: 12, telefonos_prueba: [] },
 };

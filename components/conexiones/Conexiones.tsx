@@ -8,10 +8,12 @@ import { BOTON_CLARO, BOTON_LIMA, BOTON_OSCURO, ChipEstado, EncabezadoEscritorio
 import { IconoFacebook, IconoGoogle, IconoInstagram, IconoWhatsapp } from '@/components/bandeja/iconos';
 import type { CuentaVista, EstadoWebhook, EventoVista } from '@/lib/bandeja/conexiones';
 import type { ResultadoSincronizacion } from '@/lib/zernio/sincronizar';
+import type { EstadoCorreo } from '@/lib/correo/estado-reglas';
 
 // Conexiones: las cuentas de Zernio que alimentan la bandeja, las redes y las reseñas, el
 // webhook que trae los mensajes en vivo, la sincronización del historial y los últimos eventos
-// recibidos (para ver si algo falló y reprocesarlo).
+// recibidos (para ver si algo falló y reprocesarlo). El correo no pasa por Zernio: sale y
+// entra por Resend (tarjeta Correo).
 
 interface Datos {
   configurado: boolean;
@@ -26,6 +28,7 @@ const numero = new Intl.NumberFormat('es-CR');
 const TARJETA = 'min-w-0 rounded-[19px] border border-[#E9ECE3] bg-white p-[17px] lg:rounded-[20px] lg:border-black/[0.04] lg:p-5 lg:shadow-[0_1px_2px_rgba(20,28,16,0.04),0_12px_32px_-18px_rgba(20,28,16,0.18)]';
 
 const ZERNIO_PANEL = 'https://zernio.com/dashboard';
+const RESEND_PANEL = 'https://resend.com/domains';
 
 function estadoCuenta(c: CuentaVista): { tono: Tono; texto: string } {
   if (c.necesitaReconexion) return { tono: 'rojo', texto: 'Necesita reconexión' };
@@ -33,14 +36,13 @@ function estadoCuenta(c: CuentaVista): { tono: Tono; texto: string } {
   return { tono: 'lima', texto: 'Activa' };
 }
 
-export function Conexiones({ datos }: { datos: Datos }) {
+export function Conexiones({ datos, correo }: { datos: Datos; correo: EstadoCorreo }) {
   const router = useRouter();
   const avisos = useAviso();
   const [aviso, setAviso] = useState<DatosAviso | null>(null);
   const [refrescando, setRefrescando] = useState(false);
 
   const de = (p: string) => datos.cuentas.filter((c) => c.plataforma === p);
-  const correo = datos.cuentas.filter((c) => ['google', 'gmail', 'microsoft', 'outlook', 'imap'].includes(c.plataforma));
   const conocidas = new Set(['instagram', 'facebook', 'whatsapp', 'googlebusiness', 'google', 'gmail', 'microsoft', 'outlook', 'imap']);
   const otras = datos.cuentas.filter((c) => !conocidas.has(c.plataforma));
   const whatsapp = de('whatsapp');
@@ -64,7 +66,7 @@ export function Conexiones({ datos }: { datos: Datos }) {
       <EncabezadoEscritorio
         sobretitulo="Sistema"
         titulo="Conexiones"
-        bajada="Las cuentas que alimentan la bandeja, las redes y las reseñas. Se conectan en Zernio."
+        bajada="Las cuentas que alimentan la bandeja, las redes y las reseñas se conectan en Zernio. El correo va por Resend."
         acciones={
           <>
             {accionRefrescar}
@@ -107,12 +109,10 @@ export function Conexiones({ datos }: { datos: Datos }) {
           sirve="Habilita las reseñas de Google (con respuesta de la IA) y las métricas del perfil: vistas, llamadas y cómo llegar."
           cuentas={de('googlebusiness')}
         />
-        <TarjetaCanal
-          icono={<Mail className="h-5 w-5" />}
-          tono="text-[#8A5300] bg-[#FDF1DC]"
-          titulo="Correo"
-          sirve="Habilita los correos automáticos (confirmaciones, recordatorios) y la secuencia de prospección a agencias."
-          cuentas={correo}
+        <TarjetaCorreo
+          correo={correo}
+          onCambio={() => router.refresh()}
+          onAviso={(t, tono) => setAviso(avisos.crear(t, { tono }))}
         />
         {otras.map((c) => (
           <TarjetaCanal key={c.id} icono={<span className="text-[13px] font-semibold uppercase">{c.plataforma.slice(0, 2)}</span>} tono={TONO.gris} titulo={c.plataforma} sirve="Conectada en Zernio." cuentas={[c]} />
@@ -189,6 +189,113 @@ function TarjetaCanal({ icono, tono, titulo, sirve, cuentas }: { icono: ReactNod
           <ExternalLink className="h-3.5 w-3.5" aria-hidden />
         </a>
       )}
+    </section>
+  );
+}
+
+function FilaEstado({ ok, titulo, detalle }: { ok: boolean; titulo: string; detalle: string }) {
+  return (
+    <li className="flex items-start gap-3 rounded-2xl bg-[#F6F7F2] px-3 py-2.5">
+      <span className={`mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full ${ok ? 'bg-[#C6F36B] text-[#141613]' : 'bg-amber-100 text-amber-700'}`}>
+        {ok ? <Check className="h-3 w-3" aria-hidden /> : <CircleAlert className="h-3 w-3" aria-hidden />}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-[13px] font-medium text-[#141613]">{titulo}</span>
+        <span className="block break-words text-[12px] leading-snug text-[#7C8176]">{detalle}</span>
+      </span>
+    </li>
+  );
+}
+
+function TarjetaCorreo({ correo, onCambio, onAviso }: { correo: EstadoCorreo; onCambio: () => void; onAviso: (t: string, tono?: 'ok' | 'error') => void }) {
+  const [activando, setActivando] = useState(false);
+
+  async function recibirAca() {
+    setActivando(true);
+    try {
+      await api('/api/correo/recepcion', { method: 'POST' });
+      onAviso('Listo: las respuestas entran al panel y le llega una copia al equipo.');
+      onCambio();
+    } catch (e) {
+      onAviso(mensajeError(e, 'No se pudo cambiar.'), 'error');
+    } finally {
+      setActivando(false);
+    }
+  }
+
+  const sale = correo.configurado && !!correo.envio?.verificado;
+  const vivo = correo.webhook.activo && correo.secreto;
+  const r = correo.recepcion;
+  const chip = !sale ? (
+    <ChipEstado tono="ambar">Pendiente</ChipEstado>
+  ) : correo.respuestasEntran && vivo ? (
+    <ChipEstado tono="lima">Activo</ChipEstado>
+  ) : (
+    <ChipEstado tono="ambar">Falta recibir</ChipEstado>
+  );
+
+  const detalleSale = !correo.desde
+    ? 'Falta RESEND_FROM en el servidor (Vercel).'
+    : !correo.configurado
+      ? 'Falta RESEND_API_KEY en el servidor (Vercel).'
+      : `${correo.desde} · ${correo.envio ? (correo.envio.verificado ? 'dominio verificado' : 'dominio sin verificar') : 'el dominio no está en Resend'}`;
+
+  const detalleRespuestas = correo.respuestasEntran
+    ? `Entran al panel por ${correo.responderA}${correo.copiaA ? ` y le llega una copia a ${correo.copiaA}` : ''}.`
+    : r && !r.verificada
+      ? `Falta verificar ${r.dominio} (registros DNS abajo). Mientras tanto llegan directo a ${correo.responderA ?? 'la dirección que envía'}.`
+      : r
+        ? `${r.dominio} ya recibe: falta usarlo como "responder a" (hoy: ${correo.responderA ?? 'ninguno'}).`
+        : 'Todavía no hay un dominio para recibir en Resend.';
+
+  const detalleVivo = !correo.secreto
+    ? 'Falta RESEND_WEBHOOK_SECRET en el servidor (Vercel).'
+    : !correo.webhook.registrado
+      ? 'Falta registrar el webhook en Resend.'
+      : correo.webhook.faltan.length
+        ? `Le faltan eventos: ${correo.webhook.faltan.join(', ')}.`
+        : 'Rebotes, quejas de spam y respuestas entran solos.';
+
+  return (
+    <section className={TARJETA}>
+      <Encabezado icono={<Mail className="h-5 w-5" />} tono="text-[#8A5300] bg-[#FDF1DC]" titulo="Correo" derecha={chip} />
+      <p className="mt-3 text-[12.5px] leading-snug text-[#7C8176]">
+        Sale y entra por Resend: confirmaciones y recordatorios de reservas, la secuencia a agencias y las respuestas de huéspedes y agencias.
+      </p>
+      <ul className="mt-3 space-y-2">
+        <FilaEstado ok={sale} titulo="Sale desde" detalle={detalleSale} />
+        <FilaEstado ok={correo.respuestasEntran} titulo="Respuestas" detalle={detalleRespuestas} />
+        <FilaEstado ok={vivo} titulo="Webhook de Resend" detalle={detalleVivo} />
+      </ul>
+
+      {r && r.faltan.length ? (
+        <div className="mt-3 rounded-2xl border border-dashed border-[#E6D3A8] bg-[#FFFBF2] px-3 py-3">
+          <p className="text-[12.5px] font-medium text-[#6B4A00]">Para recibir, agregar en el DNS del dominio (Hostinger):</p>
+          <ul className="mt-2 space-y-2">
+            {r.faltan.map((f) => (
+              <li key={`${f.tipo}-${f.nombre}`} className="rounded-xl bg-white px-3 py-2 text-[12px] text-[#3D4238] ring-1 ring-inset ring-black/[0.05]">
+                <span className="font-semibold">{f.tipo}</span> · nombre <code className="break-all">{f.nombre}</code>
+                {f.prioridad !== null ? <> · prioridad {f.prioridad}</> : null}
+                <code className="mt-1 block break-all text-[11.5px] text-[#7C8176]">{f.valor}</code>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      {correo.error ? <p className="mt-3 text-[12px] text-amber-700">No se pudo consultar Resend: {correo.error}</p> : null}
+
+      {r?.verificada && !correo.respuestasEntran ? (
+        <button type="button" onClick={recibirAca} disabled={activando} className={`${BOTON_OSCURO} mt-3`}>
+          {activando ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Mail className="h-4 w-4" aria-hidden />}
+          Recibir las respuestas acá
+        </button>
+      ) : null}
+
+      <a href={RESEND_PANEL} target="_blank" rel="noreferrer" className="mt-3 inline-flex items-center gap-1 text-[12.5px] font-medium text-[#4A6B17] hover:underline">
+        Abrir Resend
+        <ExternalLink className="h-3.5 w-3.5" aria-hidden />
+      </a>
     </section>
   );
 }

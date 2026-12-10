@@ -254,7 +254,7 @@ export default async function Guia() {
               items={[
                 'Instagram y Facebook están conectados por Zernio.',
                 'Las dos líneas de WhatsApp se conectan aparte; hasta entonces el asistente no puede contestar por WhatsApp aunque el interruptor esté encendido.',
-                'El correo saliente necesita un buzón conectado (para la secuencia a agencias y los avisos por correo).',
+                'El correo sale y entra por Resend: confirmaciones y recordatorios de reservas, la secuencia a agencias y los avisos por correo. Las respuestas entran al historial del contacto (con aviso en la campana) y le llega una copia al buzón del equipo.',
                 'Las notas de voz necesitan la llave de transcripción configurada en el servidor; sin ella, el asistente le pide a la persona que escriba.',
                 'El aviso al equipo por WhatsApp llega a los números marcados en Sistema → Avisos; el de correo, además, necesita estar encendido ahí y un correo para enviar. El aviso en la campana funciona siempre.',
               ]}
