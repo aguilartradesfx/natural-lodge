@@ -15,7 +15,7 @@ import {
   type IntencionSilencio,
   type IntencionTraspaso,
 } from './herramientas';
-import { quitarNotasInternas } from './notas';
+import { esSaludo, quitarNotasInternas } from './notas';
 
 // El agente: un turno de Claude con el prompt del agente (editable en el panel) + las
 // reglas fijas del sistema, cacheados juntos, y el contexto del CRM (cambia en cada turno)
@@ -74,6 +74,10 @@ export async function correrAgente(e: {
   let consulta: IntencionConsulta | null = null;
   let silencio: IntencionSilencio | null = null;
   let error: string | null = null;
+  // Un saludo que abre la conversación se contesta: si calla "sin contenido", se le pide una vez.
+  const ultimo = [...e.mensajes].reverse().find((x) => x.role === 'user');
+  const textoUltimo = typeof ultimo?.content === 'string' ? ultimo.content : (ultimo?.content ?? []).map((b) => ('text' in b ? b.text : '')).join(' ');
+  let saludoReclamado = false;
 
   try {
     for (let vuelta = 0; vuelta < MAX_VUELTAS; vuelta++) {
@@ -130,7 +134,17 @@ export async function correrAgente(e: {
           return { type: 'tool_result', tool_use_id: u.id, content: RESULTADO_CONSULTA };
         }
         if (u.name === HERRAMIENTA_SILENCIO) {
-          silencio = leerSilencio(u.input);
+          const s = leerSilencio(u.input);
+          if (s.motivo === 'sin_contenido' && !saludoReclamado && esSaludo(textoUltimo)) {
+            saludoReclamado = true;
+            return {
+              type: 'tool_result',
+              tool_use_id: u.id,
+              is_error: true,
+              content: 'No: un saludo que abre la conversación se contesta. Saludá de vuelta y preguntá en qué le podés ayudar, como dice tu prompt para el primer mensaje.',
+            };
+          }
+          silencio = s;
           return { type: 'tool_result', tool_use_id: u.id, content: 'Hecho: no se envía nada.' };
         }
         return { type: 'tool_result', tool_use_id: u.id, content: 'Esa herramienta no existe.', is_error: true };

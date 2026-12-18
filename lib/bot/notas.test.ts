@@ -41,3 +41,11 @@ describe('quitarNotasInternas: lo que el modelo se dice a sí mismo no sale', ()
     }
   });
 });
+
+describe('esSaludo', () => {
+  it('saludos solos, en español e inglés', async () => {
+    const { esSaludo } = await import('./notas');
+    for (const s of ['Buenos dias', 'Buenos días!', 'hola', 'Hola buenas tardes', 'Buenas', 'Hi', 'Hello there', 'Good morning', 'Buenas noches 🙂']) expect(esSaludo(s), s).toBe(true);
+    for (const s of ['Perfecto, muchas gracias', 'Hola, ¿tienen disponibilidad para el 14 de enero para dos personas?', 'ok', '', 'Que tenga buen día']) expect(esSaludo(s), s).toBe(false);
+  });
+});

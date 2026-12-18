@@ -33,3 +33,20 @@ export function quitarNotasInternas(texto: string): { texto: string; quitadas: s
   if (!quitadas.length) return { texto, quitadas };
   return { texto: lineas.join('\n').replace(/\n{3,}/g, '\n\n').trim(), quitadas };
 }
+
+// Un saludo solo ("Buenos días", "Hola", "Hi"): abre la conversación y se contesta. El 11-dic
+// Diego escribió "Buenos dias" y el asistente calló "sin contenido".
+const SALUDO = /^(hola+|holi|ola|buen[oa]s?( (dias?|tardes?|noches?))?|saludos|hi|hello|hey|good (morning|afternoon|evening))\b/;
+
+/** ¿El mensaje es solo un saludo (con, a lo sumo, un par de palabras más)? */
+export function esSaludo(texto: string): boolean {
+  const t = texto
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!t || t.split(' ').length > 5) return false;
+  return SALUDO.test(t);
+}

@@ -9,7 +9,10 @@ const USO = { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 0, ca
 const vuelta = (content: unknown[], stop_reason: string) => ({ content, stop_reason, usage: USO });
 const traspaso = { type: 'tool_use', id: 't1', name: 'pasar_al_equipo', input: { motivo: 'agencia', resumen: 'Foto de un ave', urgente: false } };
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  m.crear.mockReset();
+});
 
 describe('correrAgente: notas internas', () => {
   it('si junto a la herramienta solo escribió una nota, la nota no sale y se pide la respuesta de verdad', async () => {
@@ -37,5 +40,33 @@ describe('correrAgente: notas internas', () => {
     expect(m.crear).toHaveBeenCalledTimes(1);
     expect(r.texto).toBe('Le paso su consulta al equipo de reservaciones.');
     expect(r.notas).toEqual([]);
+  });
+});
+
+describe('correrAgente: un saludo no queda sin respuesta', () => {
+  const callar = (motivo: string) => ({ type: 'tool_use', id: 's1', name: 'no_responder', input: { motivo, nota: '' } });
+
+  it('si calla "sin contenido" ante un saludo, se le pide que salude', async () => {
+    m.crear
+      .mockResolvedValueOnce(vuelta([callar('sin_contenido')], 'tool_use'))
+      .mockResolvedValueOnce(vuelta([{ type: 'text', text: 'Buenos días, Diego. Soy María del Natural Lodge Caño Negro. ¿En qué le puedo ayudar?' }], 'end_turn'));
+    const r = await correrAgente({ promptAgente: 'p', contexto: 'c', mensajes: [{ role: 'user', content: 'Buenos dias' }] });
+    expect(m.crear).toHaveBeenCalledTimes(2);
+    expect(r.silencio).toBeNull();
+    expect(r.texto).toContain('Buenos días, Diego');
+  });
+
+  it('un cierre ("Perfecto, gracias") sigue sin respuesta', async () => {
+    m.crear.mockResolvedValueOnce(vuelta([callar('cierre')], 'tool_use'));
+    const r = await correrAgente({ promptAgente: 'p', contexto: 'c', mensajes: [{ role: 'user', content: 'Perfecto, muchas gracias' }] });
+    expect(m.crear).toHaveBeenCalledTimes(1);
+    expect(r.silencio).toMatchObject({ motivo: 'cierre' });
+  });
+
+  it('si insiste en callar, se respeta (no se pregunta dos veces)', async () => {
+    m.crear.mockResolvedValueOnce(vuelta([callar('sin_contenido')], 'tool_use')).mockResolvedValueOnce(vuelta([callar('sin_contenido')], 'tool_use'));
+    const r = await correrAgente({ promptAgente: 'p', contexto: 'c', mensajes: [{ role: 'user', content: 'Hola' }] });
+    expect(m.crear).toHaveBeenCalledTimes(2);
+    expect(r.silencio).toMatchObject({ motivo: 'sin_contenido' });
   });
 });
