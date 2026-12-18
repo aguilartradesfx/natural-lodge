@@ -15,6 +15,7 @@ import {
   type IntencionSilencio,
   type IntencionTraspaso,
 } from './herramientas';
+import { quitarNotasInternas } from './notas';
 
 // El agente: un turno de Claude con el prompt del agente (editable en el panel) + las
 // reglas fijas del sistema, cacheados juntos, y el contexto del CRM (cambia en cada turno)
@@ -40,6 +41,8 @@ export interface ResultadoAgente {
   error: string | null;
   /** El agente decidió no contestar (no_responder): no se envía nada aunque haya texto. */
   silencio: IntencionSilencio | null;
+  /** Líneas que eran notas del modelo para sí mismo ("Voy a llamar a la herramienta…"): no salieron. */
+  notas: string[];
 }
 
 const MAX_VUELTAS = 3;
@@ -65,6 +68,7 @@ export async function correrAgente(e: {
   const mensajes: Anthropic.MessageParam[] = [...e.mensajes];
   const herramientas: LlamadaHerramienta[] = [];
   const textos: string[] = [];
+  const notas: string[] = [];
   const uso = { entrada: 0, cache_leidos: 0, cache_escritos: 0, salida: 0, vueltas: 0 };
   let traspaso: IntencionTraspaso | null = null;
   let consulta: IntencionConsulta | null = null;
@@ -94,11 +98,16 @@ export async function correrAgente(e: {
         break;
       }
 
-      const texto = res.content
+      // Las notas que el modelo se escribe a sí mismo no salen (notas.ts). Si era todo lo que
+      // escribió junto a una herramienta, cuenta como que no contestó: se sigue otra vuelta y
+      // escribe la respuesta de verdad.
+      const crudoVuelta = res.content
         .filter((b): b is Anthropic.TextBlock => b.type === 'text')
         .map((b) => b.text)
         .join('\n')
         .trim();
+      const { texto, quitadas } = quitarNotasInternas(crudoVuelta);
+      notas.push(...quitadas);
       if (texto) textos.push(texto);
 
       const usos = res.content.filter((b): b is Anthropic.ToolUseBlock => b.type === 'tool_use');
@@ -141,8 +150,8 @@ export async function correrAgente(e: {
     traspaso = { motivo: 'reserva_existente', resumen: '', urgente: false, via: 'marcador' };
   }
 
-  if (silencio) return { texto: '', traspaso: null, consulta, herramientas, uso, error, silencio };
-  return { texto: limpio.message, traspaso, consulta, herramientas, uso, error, silencio: null };
+  if (silencio) return { texto: '', traspaso: null, consulta, herramientas, uso, error, silencio, notas };
+  return { texto: limpio.message, traspaso, consulta, herramientas, uso, error, silencio: null, notas };
 }
 
 /** Si el modelo repite el mismo párrafo antes y después de la herramienta, va una vez. */

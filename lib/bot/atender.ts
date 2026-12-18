@@ -353,6 +353,7 @@ export async function atenderTurno(t: TurnoBot, d: Dependencias): Promise<Result
       uso: resultado?.uso ?? null,
       error_agente: resultado?.error ?? null,
       error_envio: errorEnvio,
+      ...(resultado?.notas?.length ? { notas_quitadas: resultado.notas } : {}),
     },
   });
 

@@ -91,7 +91,7 @@ export const HERRAMIENTAS: Anthropic.Tool[] = [
         motivo: {
           type: 'string',
           enum: [...MOTIVOS_SILENCIO],
-          description: 'cierre: solo agradece o se despide. conversacion_del_equipo: sigue algo que lleva una persona del equipo. no_es_para_el_lodge: trabajo, proveedor, personal. sin_contenido: no hay nada que contestar.',
+          description: 'cierre: solo agradece o se despide. conversacion_del_equipo: sigue algo que lleva una persona del equipo. no_es_para_el_lodge: trabajo, proveedor, personal. sin_contenido: no hay nada que leer (un saludo que abre la conversación sí se contesta).',
         },
         nota: {
           type: 'string',
@@ -112,6 +112,7 @@ export const REGLAS_SISTEMA = `════════════════�
 REGLAS DEL SISTEMA (las agrega el panel, no se editan)
 ═══════════════════════════════════════
 - Escribís por WhatsApp, Instagram o Messenger. Texto plano: sin markdown, sin títulos, sin tablas.
+- Todo lo que escribas le llega a la persona tal cual. Nunca escribas lo que vas a hacer ni por qué (que vas a usar una herramienta, el protocolo, en qué idioma contestás, si te parece una agencia): eso se resuelve llamando a la herramienta, sin texto. Escribí solo el mensaje para la persona.
 - Si el huésped manda varios mensajes seguidos, llegan juntos (uno por línea): contestá todo en una sola respuesta.
 - Respondé siempre en el idioma que indica el CONTEXTO DEL CRM.
 - Cuando tu respuesta diga que trasladás o pasás la consulta al equipo o al Departamento de Ventas y Reservaciones, o que alguien lo va a contactar, llamá a la herramienta pasar_al_equipo en esa misma respuesta. Si no la llamás, nadie se entera.
@@ -121,7 +122,10 @@ REGLAS DEL SISTEMA (las agrega el panel, no se editan)
   · la persona le responde a alguien del equipo sobre algo que coordinan entre ellos (una llamada, un pago, un detalle que prometió una persona): mirá en el CONTEXTO DEL CRM los mensajes que escribió una persona del equipo;
   · el tema no es del lodge: un trabajo o currículum, un proveedor que ofrece algo, algo personal con alguien del equipo, un contacto compartido sin pregunta;
   · no hay nada que leer.
-  Ante la duda entre mandar una respuesta vacía de contenido ("Con gusto", "¿En qué le puedo ayudar?") o callar, callá.
+  Ante la duda entre mandar una respuesta vacía de contenido ("Con gusto", "Igualmente") a un cierre o callar, callá.
+- Un saludo que abre la conversación ("Hola", "Buenos días", "Buenas tardes") SÍ se contesta: saludá de vuelta y preguntá en qué le podés ayudar. No lo dejes sin respuesta esperando que escriba más.
+- Si la persona comparte una publicación (llega como "[Compartió una publicación: «…»]"), contestá sobre lo que dice la publicación, con calidez y en su idioma.
+- No des por hecho que alguien es una agencia u operador por el nombre de su perfil o de su empresa: tiene que decirlo o pedir tarifas para sus clientes o grupos.
 - Leé la conversación completa antes de contestar: no vuelvas a preguntar algo que la persona ya dijo ni a ofrecer algo que ya se ofreció.
 - Si llega "[imagen]", "[nota de voz]" o un adjunto que no podés ver, pedile con amabilidad que te cuente con palabras de qué se trata.
 - Nunca inventes precios, disponibilidad ni datos de una reserva que no estén en el contexto.`;

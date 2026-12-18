@@ -274,7 +274,9 @@ export function Hoja({
               <IconoCerrar className="h-[18px] w-[18px]" />
             </Dialog.Close>
           </div>
-          {children ? <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-[22px] py-4 sm:px-6">{children}</div> : null}
+          {/* flex-auto (no flex-1): con base 0, Safari calcula el alto "fit" de la hoja sin el
+              contenido y el cuerpo queda del alto de su padding (no se veían los campos). */}
+          {children ? <div className="min-h-0 flex-auto overflow-y-auto overscroll-contain px-[22px] py-4 sm:px-6">{children}</div> : null}
           {pie ? (
             <div className="border-t border-[#E6E7E0] px-[22px] pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 sm:px-6 sm:pb-5">{pie}</div>
           ) : (

@@ -137,7 +137,22 @@ export function externoMensaje(id: string): string {
 
 export function textoDelMensaje(m: Obj): string | null {
   const t = typeof m.text === 'string' ? m.text : typeof m.message === 'string' ? m.message : null;
-  return t && t.trim() ? t : null;
+  const partes = [t && t.trim() ? t : null, textoCompartido(m)].filter(Boolean);
+  return partes.length ? partes.join('\n\n') : null;
+}
+
+/**
+ * Lo que dice una publicación que la persona compartió por mensaje (Instagram manda
+ * attachments[].type "share" con payload.title = el texto del post). Sin esto el asistente
+ * solo veía la foto: el 2-dic contestó una nota interna a "Know this bird?".
+ */
+function textoCompartido(m: Obj): string | null {
+  const adjuntos = (Array.isArray(m.attachments) ? m.attachments : []) as Obj[];
+  const titulos = adjuntos
+    .filter((a) => a?.type === 'share' || /post|reel|share/i.test(String(a?.originalType ?? '')))
+    .map((a) => (typeof a?.payload?.title === 'string' ? a.payload.title.trim().slice(0, 1500) : ''))
+    .filter(Boolean);
+  return titulos.length ? titulos.map((t) => `[Compartió una publicación: «${t}»]`).join('\n\n') : null;
 }
 
 export function fechaDelMensaje(evento: Obj, ahora = Date.now()): string {

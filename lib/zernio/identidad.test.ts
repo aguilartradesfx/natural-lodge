@@ -136,6 +136,17 @@ describe('ids, texto y fecha', () => {
     expect(textoDelMensaje({ text: '  ' })).toBeNull();
     expect(textoDelMensaje({ message: 'Hola' })).toBe('Hola');
   });
+  it('una publicación compartida trae su texto (el 2-dic el asistente no vio "Know this bird?")', () => {
+    const compartida = {
+      text: null,
+      attachments: [{ type: 'share', originalType: 'ig_post', url: 'https://x', payload: { url: 'https://x', title: 'Know this bird?\n\nSpotting this Montezuma oropendola at Cano Negro.' } }],
+    };
+    expect(textoDelMensaje(compartida)).toBe('[Compartió una publicación: «Know this bird?\n\nSpotting this Montezuma oropendola at Cano Negro.»]');
+    expect(textoDelMensaje({ ...compartida, text: 'Look!' })).toBe('Look!\n\n[Compartió una publicación: «Know this bird?\n\nSpotting this Montezuma oropendola at Cano Negro.»]');
+    // Una foto común no tiene título: no agrega nada.
+    expect(textoDelMensaje({ text: null, attachments: [{ type: 'image', url: 'https://x' }] })).toBeNull();
+    expect(textoDelMensaje({ text: null, attachments: [{ type: 'share', payload: { title: '  ' } }] })).toBeNull();
+  });
   it('la fecha es la del envío, no la de llegada del webhook', () => {
     expect(fechaDelMensaje(entrante())).toBe('2026-11-11T15:00:00.000Z');
     expect(fechaDelMensaje(instagram)).toBe('2027-01-04T14:00:03.000Z');

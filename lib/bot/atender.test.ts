@@ -55,6 +55,7 @@ function respuesta(over: Partial<ResultadoAgente> = {}): ResultadoAgente {
     uso: { entrada: 100, cache_leidos: 2000, cache_escritos: 0, salida: 30, vueltas: 1 },
     error: null,
     silencio: null,
+    notas: [],
     ...over,
   };
 }
